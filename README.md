@@ -1,2 +1,51 @@
-# bertvizjs
-UROP Project to make BertViz usable on the web
+# BertVizJS
+
+UROP project to make [BertViz](https://github.com/jessevig/bertviz) usable on the web: run a
+Transformer in the browser with ONNX Runtime Web and explore its attention with interactive
+Model, Head and Neuron views, with no Python and no server.
+
+## Quick start
+
+Requires Node 24 (see `.nvmrc`).
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+```
+
+| Script                            | Description                                    |
+| --------------------------------- | ---------------------------------------------- |
+| `npm run dev`                     | Start the Vite dev server                      |
+| `npm run build`                   | Type-check and build to `dist/`                |
+| `npm run preview`                 | Serve the production build locally             |
+| `npm run test`                    | Run tests once                                 |
+| `npm run test:watch`              | Run Vitest in watch mode                       |
+| `npm run coverage`                | Run tests with a coverage report (`coverage/`) |
+| `npm run lint` / `lint:fix`       | ESLint                                         |
+| `npm run format` / `format:check` | Prettier                                       |
+| `npm run typecheck`               | TypeScript only                                |
+
+## How it works
+
+```
+text ─▶ @huggingface/tokenizers ─▶ onnxruntime-web (Web Worker) ─▶ attentions / queries / keys
+                                                                       │
+                                     React + D3 views ◀── unstack to nested arrays
+```
+
+Stock ONNX models on the Hugging Face Hub do **not** output attention weights. Models must be
+exported with `scripts/export_onnx.py`, which adds stacked `attentions` (and optionally `queries`
+/ `keys` for Neuron View) as graph outputs. Until an exported model is configured in
+`src/onnx/models.ts`, the app shows synthetic sample data from `src/fixtures/`.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for project layout, the export workflow and conventions.
+
+## Deployment
+
+Pushes to `main` build and deploy to GitHub Pages via `.github/workflows/deploy.yml`. One-time
+setup: **Settings → Pages → Source: GitHub Actions**.
+
+## Acknowledgements
+
+Visualizations are adapted from [BertViz](https://github.com/jessevig/bertviz) by Jesse Vig
+(Apache-2.0).

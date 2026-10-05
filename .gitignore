@@ -141,3 +141,18 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Python (scripts/)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local model exports (host on the Hugging Face Hub, not in git)
+models/
+*.onnx
+*.onnx.data
+
+# OS / editor
+.DS_Store
+.idea/

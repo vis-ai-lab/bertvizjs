@@ -1,0 +1,12 @@
+import type { ModelOutput } from '../types';
+
+/** Messages sent from the UI thread to the inference worker. */
+export type WorkerRequest =
+  | { type: 'load'; requestId: number; modelId: string }
+  | { type: 'run'; requestId: number; text: string };
+
+/** Messages sent from the inference worker back to the UI thread. */
+export type WorkerResponse =
+  | { type: 'loaded'; requestId: number; modelId: string }
+  | { type: 'result'; requestId: number; output: ModelOutput }
+  | { type: 'error'; requestId: number; message: string };

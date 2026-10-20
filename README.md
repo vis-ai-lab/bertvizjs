@@ -38,6 +38,17 @@ exported with `scripts/export_onnx.py`, which adds stacked `attentions` (and opt
 / `keys` for Neuron View) as graph outputs. Until an exported model is configured in
 `src/onnx/models.ts`, the app shows synthetic sample data from `src/fixtures/`.
 
+To run real BERT locally:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt   # Python ≥ 3.10
+.venv/bin/python scripts/export_onnx.py google-bert/bert-base-uncased --with-qk --quantize
+npm run dev
+```
+
+The export lands in `public/models/bert-base-uncased/` (git-ignored) and the app picks it up
+automatically.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for project layout, the export workflow and conventions.
 
 ## Deployment

@@ -6,8 +6,14 @@ import { RuntimeOutputPanel, type RuntimeStatus } from './components/RuntimeOutp
 import { ViewTabs } from './components/ViewTabs';
 import { panelId, tabId } from './components/viewTabsConfig';
 import { sampleOutput } from './fixtures';
-import { DEFAULT_MODEL_ID, getModelConfig, InferenceClient, MODELS } from './onnx';
-import type { ModelOutput, VisualizationView } from './types';
+import {
+  DEFAULT_MODEL_ID,
+  getModelConfig,
+  InferenceClient,
+  MODELS,
+  resolveModelSource,
+} from './onnx';
+import type { ModelLoadInfo, ModelOutput, ModelSource, VisualizationView } from './types';
 import { HeadView, ModelView, NeuronView } from './visualizations';
 
 const DEMO_MESSAGE =
@@ -19,15 +25,34 @@ export default function App() {
   const [view, setView] = useState<VisualizationView>('model');
   const [output, setOutput] = useState<ModelOutput | null>(sampleOutput);
   const [status, setStatus] = useState<RuntimeStatus>({ kind: 'demo', message: DEMO_MESSAGE });
+  const [source, setSource] = useState<ModelSource | null>(null);
+  const [loadInfo, setLoadInfo] = useState<ModelLoadInfo | null>(null);
 
   // The worker is created lazily on first real run and reused across runs.
   const clientRef = useRef<InferenceClient | null>(null);
   const loadedModelRef = useRef<string | null>(null);
   useEffect(() => () => clientRef.current?.dispose(), []);
 
+  // Look for a local export (public/models/<id>/) or a configured onnxUrl.
+  useEffect(() => {
+    let cancelled = false;
+    void resolveModelSource(getModelConfig(modelId)).then((found) => {
+      if (cancelled) return;
+      setSource(found);
+      setStatus(
+        found
+          ? { kind: 'idle', message: `Found ONNX model at ${found.description}. Press Visualize.` }
+          : { kind: 'demo', message: DEMO_MESSAGE },
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [modelId]);
+
   const handleRun = async () => {
     const config = getModelConfig(modelId);
-    if (!config.onnxUrl) {
+    if (!source) {
       setOutput(sampleOutput);
       setStatus({ kind: 'demo', message: DEMO_MESSAGE });
       return;
@@ -36,12 +61,17 @@ export default function App() {
       clientRef.current ??= new InferenceClient();
       if (loadedModelRef.current !== modelId) {
         setStatus({ kind: 'loading', message: `Loading ${config.label}…` });
-        await clientRef.current.load(modelId);
+        setLoadInfo(await clientRef.current.load(modelId));
         loadedModelRef.current = modelId;
       }
       setStatus({ kind: 'loading', message: 'Running model…' });
-      setOutput(await clientRef.current.run(prompt));
-      setStatus({ kind: 'ready' });
+      const result = await clientRef.current.run(prompt);
+      setOutput(result);
+      const { attention } = result.attention;
+      setStatus({
+        kind: 'ready',
+        message: `${config.label}: ${attention.length} layers × ${attention[0]?.length ?? 0} heads over ${result.attention.tokens.length} tokens.`,
+      });
     } catch (err) {
       setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     }
@@ -66,7 +96,11 @@ export default function App() {
               onSubmit={() => void handleRun()}
               busy={status.kind === 'loading'}
             />
-            <RuntimeOutputPanel status={status} output={output} />
+            <RuntimeOutputPanel
+              status={status}
+              output={output}
+              loadInfo={loadInfo?.modelId === modelId ? loadInfo : null}
+            />
           </section>
 
           <section className="rounded-lg border border-slate-200 bg-white">

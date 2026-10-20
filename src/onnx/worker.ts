@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import type { Tokenizer } from '@huggingface/tokenizers';
-import type { ModelConfig, ModelOutput } from '../types';
+import type { ModelConfig, ModelLoadInfo, ModelOutput } from '../types';
 import { getModelConfig } from './models';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 import {
@@ -10,6 +10,7 @@ import {
   type InferenceSession,
   type Tensor,
 } from './session';
+import { resolveModelSource } from './source';
 import { unstackAttention, unstackHeadVectors } from './tensors';
 import { encode, loadTokenizer } from './tokenizer';
 
@@ -23,21 +24,44 @@ interface LoadedModel {
 
 let model: LoadedModel | null = null;
 
-async function load(modelId: string): Promise<void> {
+const SELF_TEST_TEXT = 'The cat sat on the mat.';
+
+async function load(modelId: string): Promise<ModelLoadInfo> {
   const config = getModelConfig(modelId);
-  if (!config.onnxUrl) {
-    throw new Error(`No ONNX export configured for ${modelId}. See scripts/export_onnx.py.`);
+  const source = await resolveModelSource(config);
+  if (!source) {
+    throw new Error(`No ONNX export found for ${modelId}. See scripts/export_onnx.py.`);
   }
+  const loadStart = performance.now();
   const [tokenizer, session] = await Promise.all([
-    loadTokenizer(config.tokenizerRepo),
-    loadSession(config.onnxUrl),
+    loadTokenizer(source.tokenizerBaseUrl),
+    loadSession(source.onnxUrl),
   ]);
+  const loadMs = performance.now() - loadStart;
   model = { config, tokenizer, session };
+
+  // Self-test: run a fixed sentence so the UI can confirm the outputs are usable.
+  const runStart = performance.now();
+  const { tokens, outputs } = await infer(SELF_TEST_TEXT);
+  const info: ModelLoadInfo = {
+    modelId,
+    source,
+    inputNames: [...session.inputNames],
+    outputNames: [...session.outputNames],
+    selfTest: { text: SELF_TEST_TEXT, tokens, shapes: dimsOf(outputs) },
+    loadMs,
+    runMs: performance.now() - runStart,
+  };
+  console.info(
+    `[bertvizjs] loaded ${modelId} from ${source.description} in ${Math.round(loadMs)} ms; ` +
+      `self-test ${formatDims(info.selfTest.shapes)}`,
+  );
+  return info;
 }
 
-async function run(text: string): Promise<ModelOutput> {
+async function infer(text: string) {
   if (!model) throw new Error('No model loaded');
-  const { config, tokenizer, session } = model;
+  const { tokenizer, session } = model;
   const encoding = encode(tokenizer, text);
 
   const feeds: Record<string, Tensor> = {
@@ -49,13 +73,30 @@ async function run(text: string): Promise<ModelOutput> {
   }
 
   const outputs = await session.run(feeds);
+  return { tokens: encoding.tokens, outputs };
+}
+
+function dimsOf(outputs: InferenceSession.OnnxValueMapType): Record<string, number[]> {
+  return Object.fromEntries(Object.entries(outputs).map(([name, t]) => [name, [...t.dims]]));
+}
+
+function formatDims(shapes: Record<string, number[]>): string {
+  return Object.entries(shapes)
+    .map(([name, dims]) => `${name} [${dims.join(', ')}]`)
+    .join(', ');
+}
+
+async function run(text: string): Promise<ModelOutput> {
+  if (!model) throw new Error('No model loaded');
+  const { tokens, outputs } = await infer(text);
+  console.info(`[bertvizjs] ${tokens.length} tokens -> ${formatDims(dimsOf(outputs))}`);
   const attn = outputs[OUTPUT_NAMES.attentions];
   if (!attn) throw new Error(`Model has no "${OUTPUT_NAMES.attentions}" output`);
 
   const result: ModelOutput = {
-    modelId: config.id,
+    modelId: model.config.id,
     attention: {
-      tokens: encoding.tokens,
+      tokens,
       attention: unstackAttention(attn.data as Float32Array, attn.dims),
     },
   };
@@ -79,8 +120,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
   try {
     if (msg.type === 'load') {
-      await load(msg.modelId);
-      reply({ type: 'loaded', requestId: msg.requestId, modelId: msg.modelId });
+      reply({ type: 'loaded', requestId: msg.requestId, info: await load(msg.modelId) });
     } else {
       reply({ type: 'result', requestId: msg.requestId, output: await run(msg.text) });
     }

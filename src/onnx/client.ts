@@ -1,4 +1,4 @@
-import type { ModelOutput } from '../types';
+import type { ModelLoadInfo, ModelOutput } from '../types';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
@@ -27,8 +27,11 @@ export class InferenceClient {
     };
   }
 
-  async load(modelId: string): Promise<void> {
-    await this.send({ type: 'load', modelId });
+  /** Loads the model and runs a self-test input; resolves with its output shapes. */
+  async load(modelId: string): Promise<ModelLoadInfo> {
+    const msg = await this.send({ type: 'load', modelId });
+    if (msg.type !== 'loaded') throw new Error(`Unexpected worker response: ${msg.type}`);
+    return msg.info;
   }
 
   async run(text: string): Promise<ModelOutput> {

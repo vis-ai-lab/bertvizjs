@@ -12,6 +12,7 @@ src/
   test/              Vitest setup
 scripts/
   export_onnx.py     Export HF models to ONNX with attention (and Q/K) outputs
+public/models/       Local exports from export_onnx.py (git-ignored), served at /models/
   make_synthetic_fixture.mjs   Regenerate src/fixtures/sample-attention.json
 ```
 
@@ -32,15 +33,25 @@ dropped:
    .venv/bin/python scripts/export_onnx.py google-bert/bert-base-uncased --with-qk --quantize
    ```
 
-   This writes `models/<id>/model.onnx` (git-ignored), checks the ONNX output against PyTorch,
-   and with `--fixture` also writes a real-model JSON fixture to `src/fixtures/`.
-   `--with-qk` currently supports BERT, RoBERTa and DistilBERT.
+   This writes `public/models/<name>/` (git-ignored): `model.onnx`, `model_quantized.onnx`,
+   the tokenizer files, `config.json` and a `manifest.json` naming the `.onnx` file to load:
+   `model.onnx` by default, or `model_quantized.onnx` with `--use-quantized`. Dynamic int8
+   quantization shifts BERT attention weights by up to ~0.3 to 0.7, so use fp32 when accuracy
+   matters. `<name>` defaults to the last part of the model id
+   and must match the `id` in `src/onnx/models.ts`. The script checks every ONNX output
+   against PyTorch, and with `--fixture` also writes a real-model JSON fixture to
+   `src/fixtures/`. `--with-qk` currently supports BERT, RoBERTa and DistilBERT.
 
-2. Upload the `.onnx` file to a Hugging Face Hub model repo. GitHub Pages limits files to 100 MB,
-   so models are not committed here. Prefer the quantized file to keep downloads small.
+2. Run `npm run dev`. The app finds `/models/<id>/manifest.json` and loads that model in the
+   worker instead of the synthetic sample. After the first Visualize, the "Model check" panel
+   shows the source, the inputs and the output shapes from a self-test sentence, and the
+   console logs the output shapes of each run.
 
-3. Set `onnxUrl` for the model in `src/onnx/models.ts`, e.g.
-   `https://huggingface.co/<org>/<repo>/resolve/main/model_quantized.onnx`.
+3. For the deployed site, upload the `.onnx` file to a Hugging Face Hub model repo. GitHub
+   Pages limits files to 100 MB, so models are not committed here. The quantized file keeps
+   downloads small but is less exact (see above). Then set `onnxUrl` for the model in `src/onnx/models.ts`, e.g.
+   `https://huggingface.co/<org>/<repo>/resolve/main/model_quantized.onnx`. A local export
+   takes precedence over `onnxUrl` (see `src/onnx/source.ts`).
 
 The output names `attentions`, `queries` and `keys` are a contract between
 `scripts/export_onnx.py` and `src/onnx/session.ts`. Change both together.
@@ -49,6 +60,9 @@ The output names `attentions`, `queries` and `keys` are a contract between
 
 - Inference runs in a Web Worker (`src/onnx/worker.ts`). The UI talks to it via
   `InferenceClient` (`src/onnx/client.ts`) using the messages in `src/onnx/protocol.ts`.
+  `load()` resolves with a `ModelLoadInfo` self-test result (output names and shapes).
+- Tests stub `fetch` to return 404 (`src/test/setup.ts`). Stub it per test to simulate a
+  served export.
 - WASM runs single-threaded because GitHub Pages can't send the COOP/COEP headers that
   SharedArrayBuffer requires. WebGPU is tried first when available.
 

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
+import { ModelView, type HeadRef } from './components/ModelView';
 import { PromptInput } from './components/PromptInput';
 import { RuntimeOutputPanel, type RuntimeStatus } from './components/RuntimeOutputPanel';
 import { ViewTabs } from './components/ViewTabs';
@@ -14,10 +15,13 @@ import {
   resolveModelSource,
 } from './onnx';
 import type { ModelLoadInfo, ModelOutput, ModelSource, VisualizationView } from './types';
-import { HeadView, ModelView, NeuronView } from './visualizations';
+import { HeadView, NeuronView } from './visualizations';
 
 const DEMO_MESSAGE =
   'No exported ONNX model is configured yet. Showing synthetic sample data for “the cat sat on the mat”.';
+
+/** Pause after the last keystroke before re-running a loaded model. */
+const LIVE_DELAY_MS = 350;
 
 export default function App() {
   const [prompt, setPrompt] = useState('The cat sat on the mat.');
@@ -27,10 +31,17 @@ export default function App() {
   const [status, setStatus] = useState<RuntimeStatus>({ kind: 'demo', message: DEMO_MESSAGE });
   const [source, setSource] = useState<ModelSource | null>(null);
   const [loadInfo, setLoadInfo] = useState<ModelLoadInfo | null>(null);
+  const [loadedModelId, setLoadedModelId] = useState<string | null>(null);
+  // Shared by all views so Head / Neuron View can follow the Model View selection.
+  const [selectedHead, setSelectedHead] = useState<HeadRef | null>(null);
 
   // The worker is created lazily on first real run and reused across runs.
   const clientRef = useRef<InferenceClient | null>(null);
   const loadedModelRef = useRef<string | null>(null);
+  // One run at a time: text typed during a run is queued and only the latest is kept.
+  const runningRef = useRef(false);
+  const queuedTextRef = useRef<string | null>(null);
+  const lastRunTextRef = useRef<string | null>(null);
   useEffect(() => () => clientRef.current?.dispose(), []);
 
   // Look for a local export (public/models/<id>/) or a configured onnxUrl.
@@ -50,32 +61,59 @@ export default function App() {
     };
   }, [modelId]);
 
-  const handleRun = async () => {
-    const config = getModelConfig(modelId);
-    if (!source) {
-      setOutput(sampleOutput);
-      setStatus({ kind: 'demo', message: DEMO_MESSAGE });
-      return;
-    }
-    try {
-      clientRef.current ??= new InferenceClient();
-      if (loadedModelRef.current !== modelId) {
-        setStatus({ kind: 'loading', message: `Loading ${config.label}…` });
-        setLoadInfo(await clientRef.current.load(modelId));
-        loadedModelRef.current = modelId;
+  /** Runs `text`; `live` runs come from typing and skip the busy status and repeats. */
+  const handleRun = useCallback(
+    async (text: string, live = false) => {
+      const config = getModelConfig(modelId);
+      if (!source) {
+        setOutput(sampleOutput);
+        setStatus({ kind: 'demo', message: DEMO_MESSAGE });
+        return;
       }
-      setStatus({ kind: 'loading', message: 'Running model…' });
-      const result = await clientRef.current.run(prompt);
-      setOutput(result);
-      const { attention } = result.attention;
-      setStatus({
-        kind: 'ready',
-        message: `${config.label}: ${attention.length} layers × ${attention[0]?.length ?? 0} heads over ${result.attention.tokens.length} tokens.`,
-      });
-    } catch (err) {
-      setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
-    }
-  };
+      if (live && text === lastRunTextRef.current) return;
+      if (runningRef.current) {
+        queuedTextRef.current = text;
+        return;
+      }
+      runningRef.current = true;
+      try {
+        clientRef.current ??= new InferenceClient();
+        if (loadedModelRef.current !== modelId) {
+          setStatus({ kind: 'loading', message: `Loading ${config.label}…` });
+          setLoadInfo(await clientRef.current.load(modelId));
+          loadedModelRef.current = modelId;
+          setLoadedModelId(modelId);
+        }
+        let next: string | null = text;
+        while (next !== null) {
+          queuedTextRef.current = null;
+          lastRunTextRef.current = next;
+          if (!live) setStatus({ kind: 'loading', message: 'Running model…' });
+          const result = await clientRef.current.run(next);
+          next = queuedTextRef.current;
+          if (next !== null) continue; // newer text arrived; skip this stale result
+          setOutput(result);
+          const { attention } = result.attention;
+          setStatus({
+            kind: 'ready',
+            message: `${config.label}: ${attention.length} layers × ${attention[0]?.length ?? 0} heads over ${result.attention.tokens.length} tokens.`,
+          });
+        }
+      } catch (err) {
+        setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+      } finally {
+        runningRef.current = false;
+      }
+    },
+    [modelId, source],
+  );
+
+  // Once a model is loaded, re-run it as the user types.
+  useEffect(() => {
+    if (!source || loadedModelId !== modelId || !prompt.trim()) return;
+    const timer = setTimeout(() => void handleRun(prompt, true), LIVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [prompt, source, loadedModelId, modelId, handleRun]);
 
   return (
     <div className="min-h-screen">
@@ -93,7 +131,7 @@ export default function App() {
             <PromptInput
               value={prompt}
               onChange={setPrompt}
-              onSubmit={() => void handleRun()}
+              onSubmit={() => void handleRun(prompt)}
               busy={status.kind === 'loading'}
             />
             <RuntimeOutputPanel
@@ -115,7 +153,12 @@ export default function App() {
               {!output ? (
                 <p className="text-sm text-slate-500">Run a prompt to see attention.</p>
               ) : view === 'model' ? (
-                <ModelView data={output.attention} />
+                <ModelView
+                  data={output.attention}
+                  selectedHead={selectedHead}
+                  onSelectHead={(layer, head) => setSelectedHead({ layer, head })}
+                  onClearSelection={() => setSelectedHead(null)}
+                />
               ) : view === 'head' ? (
                 <HeadView data={output.attention} />
               ) : (

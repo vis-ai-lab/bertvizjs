@@ -3,15 +3,18 @@ import type { Tokenizer } from '@huggingface/tokenizers';
 import type { ModelConfig, ModelLoadInfo, ModelOutput } from '../types';
 import { getModelConfig } from './models';
 import type { WorkerRequest, WorkerResponse } from './protocol';
+import type { ExecutionBackend } from '../types';
 import {
+  candidateBackends,
+  createSession,
+  fetchModelBytes,
   int64Tensor,
-  loadSession,
   OUTPUT_NAMES,
   type InferenceSession,
   type Tensor,
 } from './session';
 import { resolveModelSource } from './source';
-import { unstackAttention, unstackHeadVectors } from './tensors';
+import { findAttentionProblem, unstackAttention, unstackHeadVectors } from './tensors';
 import { encode, loadTokenizer } from './tokenizer';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -20,6 +23,7 @@ interface LoadedModel {
   config: ModelConfig;
   tokenizer: Tokenizer;
   session: InferenceSession;
+  backend: ExecutionBackend;
 }
 
 let model: LoadedModel | null = null;
@@ -33,30 +37,59 @@ async function load(modelId: string): Promise<ModelLoadInfo> {
     throw new Error(`No ONNX export found for ${modelId}. See scripts/export_onnx.py.`);
   }
   const loadStart = performance.now();
-  const [tokenizer, session] = await Promise.all([
+  const [tokenizer, bytes] = await Promise.all([
     loadTokenizer(source.tokenizerBaseUrl),
-    loadSession(source.onnxUrl),
+    fetchModelBytes(source.onnxUrl),
   ]);
-  const loadMs = performance.now() - loadStart;
-  model = { config, tokenizer, session };
+  model?.session.release().catch(() => {});
+  model = null;
 
-  // Self-test: run a fixed sentence so the UI can confirm the outputs are usable.
-  const runStart = performance.now();
-  const { tokens, outputs } = await infer(SELF_TEST_TEXT);
-  const info: ModelLoadInfo = {
-    modelId,
-    source,
-    inputNames: [...session.inputNames],
-    outputNames: [...session.outputNames],
-    selfTest: { text: SELF_TEST_TEXT, tokens, shapes: dimsOf(outputs) },
-    loadMs,
-    runMs: performance.now() - runStart,
-  };
-  console.info(
-    `[bertvizjs] loaded ${modelId} from ${source.description} in ${Math.round(loadMs)} ms; ` +
-      `self-test ${formatDims(info.selfTest.shapes)}`,
-  );
-  return info;
+  // Try each backend and keep the first whose self-test output is valid attention.
+  // WebGPU can return correctly shaped but all-zero tensors (see findAttentionProblem).
+  const failures: string[] = [];
+  for (const backend of await candidateBackends()) {
+    let session: InferenceSession | null = null;
+    try {
+      session = await createSession(bytes, backend);
+      const loadMs = performance.now() - loadStart;
+      model = { config, tokenizer, session, backend };
+      const runStart = performance.now();
+      const { tokens, outputs } = await infer(SELF_TEST_TEXT);
+      const problem = attentionProblem(outputs);
+      if (problem) throw new Error(problem);
+
+      const info: ModelLoadInfo = {
+        modelId,
+        source,
+        inputNames: [...session.inputNames],
+        outputNames: [...session.outputNames],
+        backend,
+        ...(failures.length > 0 && { fallbackReason: failures.join('; ') }),
+        selfTest: { text: SELF_TEST_TEXT, tokens, shapes: dimsOf(outputs) },
+        loadMs,
+        runMs: performance.now() - runStart,
+      };
+      console.info(
+        `[bertvizjs] loaded ${modelId} from ${source.description} on ${backend} in ` +
+          `${Math.round(loadMs)} ms; self-test ${formatDims(info.selfTest.shapes)}`,
+      );
+      return info;
+    } catch (err) {
+      const reason = `${backend}: ${err instanceof Error ? err.message : String(err)}`;
+      console.warn(`[bertvizjs] ${modelId} failed on ${reason}`);
+      failures.push(reason);
+      model = null;
+      session?.release().catch(() => {});
+    }
+  }
+  throw new Error(`Could not run ${modelId} on any backend. ${failures.join('; ')}`);
+}
+
+/** Why the `attentions` output can't be visualized, or `null` if it is valid. */
+function attentionProblem(outputs: InferenceSession.OnnxValueMapType): string | null {
+  const attn = outputs[OUTPUT_NAMES.attentions];
+  if (!attn) return `model has no "${OUTPUT_NAMES.attentions}" output`;
+  return findAttentionProblem(attn.data as Float32Array, attn.dims);
 }
 
 async function infer(text: string) {
@@ -90,6 +123,8 @@ async function run(text: string): Promise<ModelOutput> {
   if (!model) throw new Error('No model loaded');
   const { tokens, outputs } = await infer(text);
   console.info(`[bertvizjs] ${tokens.length} tokens -> ${formatDims(dimsOf(outputs))}`);
+  const problem = attentionProblem(outputs);
+  if (problem) throw new Error(`Invalid attention from ${model.backend}: ${problem}`);
   const attn = outputs[OUTPUT_NAMES.attentions];
   if (!attn) throw new Error(`Model has no "${OUTPUT_NAMES.attentions}" output`);
 

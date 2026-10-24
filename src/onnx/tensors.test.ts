@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { sampleOutput } from '../fixtures';
-import { unstackAttention, unstackHeadVectors, validateAttentionData } from './tensors';
+import {
+  findAttentionProblem,
+  unstackAttention,
+  unstackHeadVectors,
+  validateAttentionData,
+} from './tensors';
 
 describe('unstackAttention', () => {
   it('reshapes [layers, batch, heads, seq, seq] row-major data', () => {
@@ -50,5 +55,28 @@ describe('validateAttentionData', () => {
     expect(() => validateAttentionData({ tokens: ['a'], attention: [[[[0.5]]]] })).toThrow(
       /sums to 0.5/,
     );
+  });
+});
+
+describe('findAttentionProblem', () => {
+  const dims = [1, 1, 2, 2, 2]; // 2 heads of 2x2
+
+  it('accepts softmax rows', () => {
+    expect(findAttentionProblem(Float32Array.from([1, 0, 0.5, 0.5, 0.3, 0.7, 0, 1]), dims)).toBe(
+      null,
+    );
+  });
+
+  it('flags correctly shaped all-zero output (WebGPU Concat failure)', () => {
+    expect(findAttentionProblem(new Float32Array(8), dims)).toBe(
+      '4 of 4 attention rows do not sum to 1 (first sums to 0.000)',
+    );
+  });
+
+  it('flags non-finite values and bad shapes', () => {
+    expect(findAttentionProblem(Float32Array.from([NaN, 1, 1, 0, 1, 0, 1, 0]), dims)).toMatch(
+      /1 of 4 .* sums to NaN/,
+    );
+    expect(findAttentionProblem([1, 0], dims)).toMatch(/unexpected attentions shape/);
   });
 });

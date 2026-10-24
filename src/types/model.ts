@@ -14,6 +14,9 @@ export interface ModelConfig {
   onnxUrl: string | null;
 }
 
+/** ONNX Runtime backend a session runs on. */
+export type ExecutionBackend = 'webgpu' | 'wasm';
+
 /** Where the worker loads a model's ONNX file and tokenizer from. */
 export interface ModelSource {
   /** `local`: an export under `public/models/<id>/`; `remote`: the configured `onnxUrl`. */
@@ -31,6 +34,10 @@ export interface ModelLoadInfo {
   source: ModelSource;
   inputNames: string[];
   outputNames: string[];
+  /** Backend whose self-test output passed the attention check. */
+  backend: ExecutionBackend;
+  /** Why faster backends were skipped, e.g. WebGPU returning all-zero attention. */
+  fallbackReason?: string;
   selfTest: {
     text: string;
     tokens: string[];

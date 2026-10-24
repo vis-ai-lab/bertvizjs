@@ -32,6 +32,7 @@ const loadInfo = (modelId: string): ModelLoadInfo => ({
   source: { kind: 'local', onnxUrl: 'm.onnx', tokenizerBaseUrl: '/', description: 'm.onnx' },
   inputNames: ['input_ids', 'attention_mask'],
   outputNames: ['attentions'],
+  backend: 'wasm',
   selfTest: {
     text: 'hi',
     tokens: ['[CLS]', 'hi', '[SEP]'],

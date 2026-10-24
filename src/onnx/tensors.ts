@@ -52,6 +52,37 @@ function expectDims(dims: readonly number[], rank: 5, name: string) {
   return dims as [number, number, number, number, number];
 }
 
+/**
+ * Checks a stacked `attentions` tensor (`[layers, batch, heads, seq, seq]`) and
+ * returns why it is unusable, or `null`. Every value must be finite and every
+ * row must sum to 1 (softmax output). Catches backends that return the right
+ * shape but no data, e.g. WebGPU leaving a failed `Concat` output all zeros.
+ */
+export function findAttentionProblem(
+  data: NumericArray,
+  dims: readonly number[],
+  tolerance = 1e-2,
+): string | null {
+  const seq = dims[dims.length - 1] ?? 0;
+  if (dims.length !== 5 || seq === 0 || data.length !== dims.reduce((a, b) => a * b, 1)) {
+    return `unexpected attentions shape [${dims.join(', ')}] for ${data.length} values`;
+  }
+  const rows = data.length / seq;
+  let badRows = 0;
+  let firstBad = '';
+  for (let r = 0; r < rows; r++) {
+    let sum = 0;
+    for (let c = 0; c < seq; c++) sum += data[r * seq + c] as number;
+    if (!Number.isFinite(sum) || Math.abs(sum - 1) > tolerance) {
+      if (badRows === 0) firstBad = Number.isFinite(sum) ? sum.toFixed(3) : String(sum);
+      badRows++;
+    }
+  }
+  return badRows === 0
+    ? null
+    : `${badRows} of ${rows} attention rows do not sum to 1 (first sums to ${firstBad})`;
+}
+
 /** Throws if `data` is not a consistent `[layer][head][seq][seq]` attention set. */
 export function validateAttentionData(data: AttentionData, tolerance = 1e-3): void {
   const seq = data.tokens.length;

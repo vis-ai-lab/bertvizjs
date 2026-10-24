@@ -24,6 +24,7 @@ vi.mock('./onnx/client', () => ({
       source: { kind: 'local', onnxUrl: 'm.onnx', tokenizerBaseUrl: '/', description: 'm.onnx' },
       inputNames: ['input_ids'],
       outputNames: ['attentions'],
+      backend: 'wasm',
       selfTest: { text: 'x', tokens: ['x'], shapes: { attentions: [12, 1, 12, 1, 1] } },
       loadMs: 1,
       runMs: 1,

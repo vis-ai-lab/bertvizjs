@@ -39,4 +39,26 @@ export interface ModelOutput {
   neuron?: NeuronData;
 }
 
+/** Identifies one attention head. Both indices are 0-based, as in BertViz. */
+export interface HeadRef {
+  layer: number;
+  head: number;
+}
+
+/** Dimensions of `AttentionData.attention`: `[numLayers][numHeads][seq][seq]`. */
+export interface AttentionShape {
+  numLayers: number;
+  numHeads: number;
+  sequenceLength: number;
+}
+
+/** `query`: the token attending (matrix row); `key`: the token attended to (column). */
+export type TokenSide = 'query' | 'key';
+
+/** A token whose attention lines are highlighted. */
+export interface TokenFocus {
+  index: number;
+  side: TokenSide;
+}
+
 export type VisualizationView = 'model' | 'head' | 'neuron';

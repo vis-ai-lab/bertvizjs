@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { headColor, range } from './modelViewUtils';
+import { headColor, range } from '../shared/attention';
 
 interface ToggleGroupProps {
   label: string;

@@ -44,10 +44,26 @@ describe('App', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Head View' }));
     expect(screen.getByRole('tabpanel')).toHaveAccessibleName('Head View');
-    expect(screen.getByTestId('head-view-tokens')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Query tokens' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Neuron View' }));
     expect(screen.getByText(/Query\/key vectors available/)).toBeInTheDocument();
+  });
+
+  it('syncs the selected head between Model View and Head View', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'Layer 1 head 2' }));
+    await user.click(screen.getByRole('tab', { name: 'Head View' }));
+    expect(screen.getByRole('heading', { name: 'Layer 1 · Head 2' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Head 3' }));
+    await user.click(screen.getByRole('tab', { name: 'Model View' }));
+    expect(screen.getByRole('button', { name: 'Layer 1 head 3' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('disables the run button for empty input', async () => {

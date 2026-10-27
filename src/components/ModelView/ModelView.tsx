@@ -7,15 +7,8 @@ import type { AttentionData } from '../../types';
 import { HeadDetail } from './HeadDetail';
 import { HeadThumbnail } from './HeadThumbnail';
 import { ModelViewControls } from './ModelViewControls';
-import {
-  getAttentionShape,
-  headColor,
-  isSameHead,
-  moveInGrid,
-  range,
-  THUMBNAIL_WIDTH,
-  thumbnailHeight,
-} from './modelViewUtils';
+import { getAttentionShape, headColor, isSameHead, range } from '../shared/attention';
+import { moveInGrid, THUMBNAIL_WIDTH, thumbnailHeight } from './modelViewUtils';
 import type { HeadRef, LineLayout, TokenFocus } from './types';
 
 export interface ModelViewProps {

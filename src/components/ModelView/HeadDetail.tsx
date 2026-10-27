@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { AttentionMatrix } from '../../types';
 import { AttentionLines } from './AttentionLines';
-import { tokenY } from './modelViewUtils';
+import { tokenY, withAlpha } from '../shared/attention';
 import type { HeadRef, LineLayout, TokenFocus, TokenSide } from './types';
 
 interface HeadDetailProps {
@@ -66,7 +66,7 @@ export function HeadDetail({
               style={
                 weight === undefined || active
                   ? undefined
-                  : { backgroundColor: hexWithAlpha(color, Math.min(weight, 1) * 0.6) }
+                  : { backgroundColor: withAlpha(color, Math.min(weight, 1) * 0.6) }
               }
             >
               {token}
@@ -127,12 +127,4 @@ export function HeadDetail({
       </div>
     </section>
   );
-}
-
-/** `#rrggbb` + alpha in [0, 1] → `#rrggbbaa`. */
-function hexWithAlpha(hex: string, alpha: number): string {
-  const a = Math.round(Math.max(0, Math.min(1, alpha)) * 255)
-    .toString(16)
-    .padStart(2, '0');
-  return `${hex}${a}`;
 }

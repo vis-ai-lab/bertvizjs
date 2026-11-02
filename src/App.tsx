@@ -38,10 +38,11 @@ export default function App() {
   // The worker is created lazily on first real run and reused across runs.
   const clientRef = useRef<InferenceClient | null>(null);
   const loadedModelRef = useRef<string | null>(null);
-  // One run at a time: text typed during a run is queued and only the latest is kept.
-  const runningRef = useRef(false);
-  const queuedTextRef = useRef<string | null>(null);
-  const lastRunTextRef = useRef<string | null>(null);
+  // Latest input wins: one run loop per model keeps running the newest requested
+  // text until a result matches it; older results and errors are discarded.
+  const runningForRef = useRef<number | null>(null); // requestRef value of the active loop
+  const wantedTextRef = useRef<string | null>(null);
+  const shownTextRef = useRef<string | null>(null); // text whose result is on screen
   // Bumped on every model change; runs started before it must not touch the UI.
   const requestRef = useRef(0);
   useEffect(() => () => clientRef.current?.dispose(), []);
@@ -49,6 +50,8 @@ export default function App() {
   const selectModel = (id: string) => {
     if (id === modelId) return;
     requestRef.current++;
+    wantedTextRef.current = null;
+    shownTextRef.current = null;
     setModelId(id);
     setSource(null);
     setOutput(sampleOutput);
@@ -83,12 +86,13 @@ export default function App() {
         setStatus({ kind: 'demo', message: DEMO_MESSAGE });
         return;
       }
-      if (live && text === lastRunTextRef.current) return;
-      if (runningRef.current) {
-        queuedTextRef.current = text;
-        return;
-      }
-      runningRef.current = true;
+      // Record the newest text before any skip, so it replaces whatever is queued.
+      wantedTextRef.current = text;
+      if (runningForRef.current === request) return; // the active loop will run it
+      if (live && text === shownTextRef.current) return; // already on screen
+      runningForRef.current = request;
+      const fail = (err: unknown) =>
+        setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
       try {
         clientRef.current ??= new InferenceClient();
         if (loadedModelRef.current !== modelId) {
@@ -100,27 +104,34 @@ export default function App() {
           setLoadedModelId(modelId);
           if (outdated()) return;
         }
-        let next: string | null = text;
-        while (next !== null) {
-          queuedTextRef.current = null;
-          lastRunTextRef.current = next;
+        for (;;) {
+          const next: string = wantedTextRef.current ?? text;
           if (!live) setStatus({ kind: 'loading', message: 'Running model…' });
-          const result = await clientRef.current.run(next);
+          let result: ModelOutput;
+          try {
+            result = await clientRef.current.run(next);
+          } catch (err) {
+            if (outdated()) return;
+            if (wantedTextRef.current !== next) continue; // a correction is waiting; run it
+            shownTextRef.current = null;
+            fail(err);
+            return;
+          }
           if (outdated()) return;
-          next = queuedTextRef.current;
-          if (next !== null) continue; // newer text arrived; skip this stale result
+          if (wantedTextRef.current !== next) continue; // newer text arrived; skip this result
+          shownTextRef.current = next;
           setOutput(result);
           const { attention } = result.attention;
           setStatus({
             kind: 'ready',
             message: `${config.label}: ${attention.length} layers × ${attention[0]?.length ?? 0} heads over ${result.attention.tokens.length} tokens.`,
           });
+          return;
         }
       } catch (err) {
-        if (outdated()) return;
-        setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+        if (!outdated()) fail(err);
       } finally {
-        runningRef.current = false;
+        if (runningForRef.current === request) runningForRef.current = null;
       }
     },
     [modelId, source],

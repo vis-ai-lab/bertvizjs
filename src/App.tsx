@@ -31,7 +31,19 @@ export default function App() {
   // The worker is created lazily on first real run and reused across runs.
   const clientRef = useRef<InferenceClient | null>(null);
   const loadedModelRef = useRef<string | null>(null);
+  // Bumped by every run and model change; a run whose number is no longer
+  // current is outdated and must not touch the UI.
+  const requestRef = useRef(0);
   useEffect(() => () => clientRef.current?.dispose(), []);
+
+  const selectModel = (id: string) => {
+    if (id === modelId) return;
+    requestRef.current++;
+    setModelId(id);
+    setSource(null);
+    setOutput(sampleOutput);
+    setStatus({ kind: 'loading', message: `Looking for ${getModelConfig(id).label}…` });
+  };
 
   // Look for a local export (public/models/<id>/) or a configured onnxUrl.
   useEffect(() => {
@@ -52,6 +64,8 @@ export default function App() {
 
   const handleRun = async () => {
     const config = getModelConfig(modelId);
+    const request = ++requestRef.current;
+    const outdated = () => request !== requestRef.current;
     if (!source) {
       setOutput(sampleOutput);
       setStatus({ kind: 'demo', message: DEMO_MESSAGE });
@@ -61,11 +75,15 @@ export default function App() {
       clientRef.current ??= new InferenceClient();
       if (loadedModelRef.current !== modelId) {
         setStatus({ kind: 'loading', message: `Loading ${config.label}…` });
-        setLoadInfo(await clientRef.current.load(modelId));
+        const info = await clientRef.current.load(modelId);
+        // The worker now holds this model even if the request is outdated.
         loadedModelRef.current = modelId;
+        setLoadInfo(info);
+        if (outdated()) return;
       }
       setStatus({ kind: 'loading', message: 'Running model…' });
       const result = await clientRef.current.run(prompt);
+      if (outdated()) return;
       setOutput(result);
       const { attention } = result.attention;
       setStatus({
@@ -73,6 +91,7 @@ export default function App() {
         message: `${config.label}: ${attention.length} layers × ${attention[0]?.length ?? 0} heads over ${result.attention.tokens.length} tokens.`,
       });
     } catch (err) {
+      if (outdated()) return;
       setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
     }
   };
@@ -84,7 +103,7 @@ export default function App() {
         <Sidebar
           models={MODELS}
           selectedModelId={modelId}
-          onSelectModel={setModelId}
+          onSelectModel={selectModel}
           output={output}
         />
 

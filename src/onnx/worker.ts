@@ -38,11 +38,12 @@ async function load(modelId: string): Promise<ModelLoadInfo> {
     loadSession(source.onnxUrl),
   ]);
   const loadMs = performance.now() - loadStart;
-  model = { config, tokenizer, session };
+  const loaded: LoadedModel = { config, tokenizer, session };
+  model = loaded;
 
   // Self-test: run a fixed sentence so the UI can confirm the outputs are usable.
   const runStart = performance.now();
-  const { tokens, outputs } = await infer(SELF_TEST_TEXT);
+  const { tokens, outputs } = await infer(loaded, SELF_TEST_TEXT);
   const info: ModelLoadInfo = {
     modelId,
     source,
@@ -59,9 +60,9 @@ async function load(modelId: string): Promise<ModelLoadInfo> {
   return info;
 }
 
-async function infer(text: string) {
-  if (!model) throw new Error('No model loaded');
-  const { tokenizer, session } = model;
+/** Runs `text` through `target`, which callers capture before awaiting. */
+async function infer(target: LoadedModel, text: string) {
+  const { tokenizer, session } = target;
   const encoding = encode(tokenizer, text);
 
   const feeds: Record<string, Tensor> = {
@@ -87,14 +88,16 @@ function formatDims(shapes: Record<string, number[]>): string {
 }
 
 async function run(text: string): Promise<ModelOutput> {
-  if (!model) throw new Error('No model loaded');
-  const { tokens, outputs } = await infer(text);
+  // Capture the model now: `model` may change while inference is awaited.
+  const current = model;
+  if (!current) throw new Error('No model loaded');
+  const { tokens, outputs } = await infer(current, text);
   console.info(`[bertvizjs] ${tokens.length} tokens -> ${formatDims(dimsOf(outputs))}`);
   const attn = outputs[OUTPUT_NAMES.attentions];
   if (!attn) throw new Error(`Model has no "${OUTPUT_NAMES.attentions}" output`);
 
   const result: ModelOutput = {
-    modelId: model.config.id,
+    modelId: current.config.id,
     attention: {
       tokens,
       attention: unstackAttention(attn.data as Float32Array, attn.dims),
@@ -116,8 +119,7 @@ function reply(message: WorkerResponse) {
   self.postMessage(message);
 }
 
-self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
-  const msg = event.data;
+async function handle(msg: WorkerRequest): Promise<void> {
   try {
     if (msg.type === 'load') {
       reply({ type: 'loaded', requestId: msg.requestId, info: await load(msg.modelId) });
@@ -131,4 +133,12 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       message: err instanceof Error ? err.message : String(err),
     });
   }
+}
+
+// Handle one message at a time, in arrival order, so a `load` can never swap
+// the model while an earlier `run` is still awaiting inference.
+let queue: Promise<void> = Promise.resolve();
+self.onmessage = (event: MessageEvent<WorkerRequest>) => {
+  const msg = event.data;
+  queue = queue.then(() => handle(msg));
 };

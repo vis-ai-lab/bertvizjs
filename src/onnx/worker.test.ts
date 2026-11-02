@@ -1,0 +1,91 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WorkerRequest, WorkerResponse } from './protocol';
+
+/** Holds the next `session.run` call open until `release()`; other calls resolve at once. */
+const gate = vi.hoisted(() => ({
+  armed: false,
+  release: () => {},
+}));
+
+vi.mock('./source', () => ({
+  resolveModelSource: async () => ({
+    kind: 'local',
+    onnxUrl: 'model.onnx',
+    tokenizerBaseUrl: '/',
+    description: 'model.onnx',
+  }),
+}));
+
+vi.mock('./tokenizer', () => ({
+  loadTokenizer: async () => ({}),
+  encode: () => ({ ids: [1, 2], tokens: ['a', 'b'], attentionMask: [1, 1] }),
+}));
+
+vi.mock('./session', () => ({
+  OUTPUT_NAMES: { attentions: 'attentions', queries: 'queries', keys: 'keys' },
+  int64Tensor: (values: number[]) => values,
+  loadSession: async () => ({
+    inputNames: ['input_ids', 'attention_mask'],
+    outputNames: ['attentions'],
+    run: async () => {
+      if (gate.armed) {
+        gate.armed = false;
+        await new Promise<void>((resolve) => {
+          gate.release = resolve;
+        });
+      }
+      return { attentions: { data: Float32Array.from([1, 0, 0, 1]), dims: [1, 1, 1, 2, 2] } };
+    },
+  }),
+}));
+
+let replies: WorkerResponse[];
+
+beforeEach(async () => {
+  replies = [];
+  gate.armed = false;
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+  vi.spyOn(self, 'postMessage').mockImplementation((msg: unknown) => {
+    replies.push(msg as WorkerResponse);
+  });
+  vi.resetModules();
+  await import('./worker');
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const send = (request: WorkerRequest) =>
+  self.onmessage?.(new MessageEvent('message', { data: request }));
+const replyTo = (requestId: number) => replies.find((r) => r.requestId === requestId);
+
+describe('inference worker', () => {
+  it('labels a pending run with the model it ran on, even if another model loads', async () => {
+    send({ type: 'load', requestId: 1, modelId: 'bert-base-uncased' });
+    await vi.waitFor(() => expect(replyTo(1)?.type).toBe('loaded'));
+
+    gate.armed = true;
+    send({ type: 'run', requestId: 2, text: 'hello' });
+    send({ type: 'load', requestId: 3, modelId: 'distilbert-base-uncased' });
+
+    // Messages are handled in order: the second load waits for the pending run.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(replyTo(2)).toBeUndefined();
+    expect(replyTo(3)).toBeUndefined();
+
+    gate.release();
+    await vi.waitFor(() => expect(replyTo(3)?.type).toBe('loaded'));
+    const result = replyTo(2);
+    expect(result?.type === 'result' && result.output.modelId).toBe('bert-base-uncased');
+    expect(replies.map((r) => r.requestId)).toEqual([1, 2, 3]);
+  });
+
+  it('keeps handling messages after a request fails', async () => {
+    send({ type: 'run', requestId: 1, text: 'too early' });
+    send({ type: 'load', requestId: 2, modelId: 'bert-base-uncased' });
+
+    await vi.waitFor(() => expect(replyTo(2)?.type).toBe('loaded'));
+    expect(replyTo(1)).toMatchObject({ type: 'error', message: 'No model loaded' });
+  });
+});

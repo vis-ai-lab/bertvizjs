@@ -98,32 +98,36 @@ export function HeadDetail({
         Line opacity is the attention weight from a query token (left) to a key token (right). Hover
         a token to isolate its attention.
       </p>
-      <div className="flex justify-center overflow-x-auto">
-        {tokenColumn('query')}
-        <svg
-          width={LINE_WIDTH}
-          height={height}
-          role="img"
-          aria-label={`Attention lines for layer ${selected.layer} head ${selected.head}`}
-        >
-          <AttentionLines
-            matrix={matrix}
-            layout={layout}
-            color={color}
-            threshold={threshold}
-            focus={focus}
-            strokeWidth={2}
-          />
-          {focus && (
-            <circle
-              cx={focus.side === 'query' ? layout.inset : LINE_WIDTH - layout.inset}
-              cy={tokenY(focus.index, tokens.length, height)}
-              r={3}
-              fill={color}
+      {/* Scroll outside, centre inside: auto margins drop to 0 when the graph is
+          wider than the panel, so its left edge stays reachable. */}
+      <div className="overflow-x-auto">
+        <div className="mx-auto flex w-max">
+          {tokenColumn('query')}
+          <svg
+            width={LINE_WIDTH}
+            height={height}
+            role="img"
+            aria-label={`Attention lines for layer ${selected.layer} head ${selected.head}`}
+          >
+            <AttentionLines
+              matrix={matrix}
+              layout={layout}
+              color={color}
+              threshold={threshold}
+              focus={focus}
+              strokeWidth={2}
             />
-          )}
-        </svg>
-        {tokenColumn('key')}
+            {focus && (
+              <circle
+                cx={focus.side === 'query' ? layout.inset : LINE_WIDTH - layout.inset}
+                cy={tokenY(focus.index, tokens.length, height)}
+                r={3}
+                fill={color}
+              />
+            )}
+          </svg>
+          {tokenColumn('key')}
+        </div>
       </div>
     </section>
   );

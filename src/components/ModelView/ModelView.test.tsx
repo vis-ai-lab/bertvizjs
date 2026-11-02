@@ -123,6 +123,21 @@ describe('ModelView', () => {
     expect(cat).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('keeps the detail graph scrollable from its left edge on narrow screens', async () => {
+    const user = userEvent.setup();
+    render(<ModelView data={makeData()} />);
+    await user.click(head(0, 0));
+
+    // jsdom has no layout, so check the structure that prevents clipping: centring
+    // inside the scroll container (justify-center) pushes overflow past its left edge.
+    const svg = screen.getByRole('img', { name: 'Attention lines for layer 0 head 0' });
+    const inner = svg.parentElement;
+    const scroller = inner?.parentElement;
+    expect(scroller).toHaveClass('overflow-x-auto');
+    expect(scroller).not.toHaveClass('justify-center');
+    expect(inner).toHaveClass('mx-auto', 'w-max');
+  });
+
   it('shows an error for inconsistent attention', () => {
     render(<ModelView data={{ tokens: ['a', 'b'], attention: [[[[1]]]] }} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Layer 0 head 0 is not 2×2.');

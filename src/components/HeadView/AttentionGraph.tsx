@@ -97,61 +97,65 @@ export function AttentionGraph({
   );
 
   return (
-    <div className="flex justify-center overflow-x-auto py-1">
-      {tokenColumn('query')}
-      <svg
-        width={LINE_WIDTH}
-        height={height}
-        role="img"
-        aria-label={`Attention lines for layer ${selection.layer} head ${selection.head}`}
-        className="shrink-0"
-        onMouseLeave={() => onHoverLink(null)}
-      >
-        <g stroke={color} strokeLinecap="round">
-          {links.map((link) => {
-            const y1 = tokenY(link.query, n, height);
-            const y2 = tokenY(link.key, n, height);
-            const hovered = sameLink(hoveredLink, link);
-            return (
-              <g key={`${link.query}-${link.key}`}>
-                <line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  strokeOpacity={hovered ? 1 : link.weight}
-                  strokeWidth={strokeWidthFor(link.weight) + (hovered ? 1.5 : 0)}
-                  pointerEvents="none"
-                />
-                {/* Wider invisible stroke so thin lines are easy to hover. */}
-                <line
-                  data-testid="attention-link"
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke="transparent"
-                  strokeWidth={8}
-                  onMouseEnter={() => onHoverLink(link)}
-                >
-                  <title>
-                    {`${tokens[link.query]} → ${tokens[link.key]}: ${formatWeight(link.weight)}`}
-                  </title>
-                </line>
-              </g>
-            );
-          })}
-        </g>
-        {focus && (
-          <circle
-            cx={focus.side === 'query' ? x1 : x2}
-            cy={tokenY(focus.index, n, height)}
-            r={4}
-            fill={color}
-          />
-        )}
-      </svg>
-      {tokenColumn('key')}
+    // Scroll outside, centre inside: auto margins drop to 0 when the graph is wider
+    // than the screen, so the query-token column stays reachable.
+    <div className="overflow-x-auto py-1">
+      <div className="mx-auto flex w-max">
+        {tokenColumn('query')}
+        <svg
+          width={LINE_WIDTH}
+          height={height}
+          role="img"
+          aria-label={`Attention lines for layer ${selection.layer} head ${selection.head}`}
+          className="shrink-0"
+          onMouseLeave={() => onHoverLink(null)}
+        >
+          <g stroke={color} strokeLinecap="round">
+            {links.map((link) => {
+              const y1 = tokenY(link.query, n, height);
+              const y2 = tokenY(link.key, n, height);
+              const hovered = sameLink(hoveredLink, link);
+              return (
+                <g key={`${link.query}-${link.key}`}>
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    strokeOpacity={hovered ? 1 : link.weight}
+                    strokeWidth={strokeWidthFor(link.weight) + (hovered ? 1.5 : 0)}
+                    pointerEvents="none"
+                  />
+                  {/* Wider invisible stroke so thin lines are easy to hover. */}
+                  <line
+                    data-testid="attention-link"
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke="transparent"
+                    strokeWidth={8}
+                    onMouseEnter={() => onHoverLink(link)}
+                  >
+                    <title>
+                      {`${tokens[link.query]} → ${tokens[link.key]}: ${formatWeight(link.weight)}`}
+                    </title>
+                  </line>
+                </g>
+              );
+            })}
+          </g>
+          {focus && (
+            <circle
+              cx={focus.side === 'query' ? x1 : x2}
+              cy={tokenY(focus.index, n, height)}
+              r={4}
+              fill={color}
+            />
+          )}
+        </svg>
+        {tokenColumn('key')}
+      </div>
     </div>
   );
 }

@@ -26,6 +26,9 @@ export interface AttentionLink {
   weight: number;
 }
 
+/** A line identified by its endpoints; its weight is read from the current matrix. */
+export type LinkRef = Pick<AttentionLink, 'query' | 'key'>;
+
 /** What the weight readout describes: a hovered line, or a hovered/pinned token. */
 export type HeadViewHover =
   { kind: 'link'; link: AttentionLink } | { kind: 'token'; token: TokenFocus };

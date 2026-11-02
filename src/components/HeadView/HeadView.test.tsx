@@ -97,6 +97,40 @@ describe('HeadView', () => {
     expect(readout()).toHaveTextContent('“[CLS]” → “[CLS]”: 0.700');
   });
 
+  it('updates a hovered line’s weight when live data changes', async () => {
+    const user = userEvent.setup();
+    const before = makeData();
+    const { rerender } = render(<HeadView data={before} />);
+
+    const first = links()[0];
+    if (!first) throw new Error('no links');
+    await user.hover(first);
+    expect(readout()).toHaveTextContent('“[CLS]” → “[CLS]”: 0.700');
+
+    // A new sentence arrives while the pointer stays on the same line.
+    const after = structuredClone(before);
+    const row = after.attention[0]?.[0]?.[0];
+    if (!row) throw new Error('no row');
+    row[0] = 0.55;
+    rerender(<HeadView data={after} />);
+
+    expect(links()[0]).toHaveTextContent('[CLS] → [CLS]: 0.550');
+    expect(readout()).toHaveTextContent('“[CLS]” → “[CLS]”: 0.550');
+  });
+
+  it('keeps the graph scrollable from its left edge on narrow screens', () => {
+    render(<HeadView data={makeData()} />);
+
+    // jsdom has no layout, so check the structure that prevents clipping: centring
+    // inside the scroll container (justify-center) pushes overflow past its left edge.
+    const svg = screen.getByRole('img', { name: 'Attention lines for layer 0 head 0' });
+    const inner = svg.parentElement;
+    const scroller = inner?.parentElement;
+    expect(scroller).toHaveClass('overflow-x-auto');
+    expect(scroller).not.toHaveClass('justify-center');
+    expect(inner).toHaveClass('mx-auto', 'w-max');
+  });
+
   it('pins a token on click and unpins with Escape', async () => {
     const user = userEvent.setup();
     render(<HeadView data={makeData()} />);

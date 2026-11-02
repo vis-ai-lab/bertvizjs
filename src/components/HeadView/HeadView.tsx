@@ -9,7 +9,7 @@ import { getAttentionShape, headColor, isSameHead } from '../shared/attention';
 import { AttentionGraph } from './AttentionGraph';
 import { HeadViewControls } from './HeadViewControls';
 import { clampHead } from './headViewUtils';
-import type { AttentionLink, HeadViewHover } from './types';
+import type { AttentionLink, HeadViewHover, LinkRef } from './types';
 import { WeightReadout } from './WeightReadout';
 
 export interface HeadViewProps {
@@ -37,7 +37,8 @@ export function HeadView({ data, selectedHead, initialHead, onSelectHead }: Head
   );
   const [hoveredToken, setHoveredToken] = useState<TokenFocus | null>(null);
   const [pinnedToken, setPinnedToken] = useState<TokenFocus | null>(null);
-  const [hoveredLink, setHoveredLink] = useState<AttentionLink | null>(null);
+  // Only the endpoints: the weight is re-read from `weights`, so live updates never show a stale value.
+  const [hoveredLink, setHoveredLink] = useState<LinkRef | null>(null);
 
   // Follow the parent's selection, and remember it once the parent clears it.
   const [lastSynced, setLastSynced] = useState(selectedHead);
@@ -62,10 +63,9 @@ export function HeadView({ data, selectedHead, initialHead, onSelectHead }: Head
   const inRange = (t: TokenFocus | null) => (t && t.index < tokens.length ? t : null);
   const pinned = inRange(pinnedToken);
   const focus = inRange(hoveredToken) ?? pinned;
-  const link =
-    hoveredLink && hoveredLink.query < tokens.length && hoveredLink.key < tokens.length
-      ? hoveredLink
-      : null;
+  const hoveredWeight = hoveredLink ? weights[hoveredLink.query]?.[hoveredLink.key] : undefined;
+  const link: AttentionLink | null =
+    hoveredLink && hoveredWeight !== undefined ? { ...hoveredLink, weight: hoveredWeight } : null;
   const hover: HeadViewHover | null = link
     ? { kind: 'link', link }
     : focus
@@ -119,7 +119,7 @@ export function HeadView({ data, selectedHead, initialHead, onSelectHead }: Head
           hoveredLink={link}
           onHoverToken={setHoveredToken}
           onTogglePin={(t) => setPinnedToken((p) => (sameToken(p, t) ? null : t))}
-          onHoverLink={setHoveredLink}
+          onHoverLink={(l) => setHoveredLink(l && { query: l.query, key: l.key })}
         />
         <WeightReadout tokens={tokens} weights={weights} hover={hover} />
       </div>

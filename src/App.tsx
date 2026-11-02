@@ -42,7 +42,18 @@ export default function App() {
   const runningRef = useRef(false);
   const queuedTextRef = useRef<string | null>(null);
   const lastRunTextRef = useRef<string | null>(null);
+  // Bumped on every model change; runs started before it must not touch the UI.
+  const requestRef = useRef(0);
   useEffect(() => () => clientRef.current?.dispose(), []);
+
+  const selectModel = (id: string) => {
+    if (id === modelId) return;
+    requestRef.current++;
+    setModelId(id);
+    setSource(null);
+    setOutput(sampleOutput);
+    setStatus({ kind: 'loading', message: `Looking for ${getModelConfig(id).label}…` });
+  };
 
   // Look for a local export (public/models/<id>/) or a configured onnxUrl.
   useEffect(() => {
@@ -65,6 +76,8 @@ export default function App() {
   const handleRun = useCallback(
     async (text: string, live = false) => {
       const config = getModelConfig(modelId);
+      const request = requestRef.current;
+      const outdated = () => request !== requestRef.current;
       if (!source) {
         setOutput(sampleOutput);
         setStatus({ kind: 'demo', message: DEMO_MESSAGE });
@@ -80,9 +93,12 @@ export default function App() {
         clientRef.current ??= new InferenceClient();
         if (loadedModelRef.current !== modelId) {
           setStatus({ kind: 'loading', message: `Loading ${config.label}…` });
-          setLoadInfo(await clientRef.current.load(modelId));
+          const info = await clientRef.current.load(modelId);
+          // The worker now holds this model even if the request is outdated.
           loadedModelRef.current = modelId;
+          setLoadInfo(info);
           setLoadedModelId(modelId);
+          if (outdated()) return;
         }
         let next: string | null = text;
         while (next !== null) {
@@ -90,6 +106,7 @@ export default function App() {
           lastRunTextRef.current = next;
           if (!live) setStatus({ kind: 'loading', message: 'Running model…' });
           const result = await clientRef.current.run(next);
+          if (outdated()) return;
           next = queuedTextRef.current;
           if (next !== null) continue; // newer text arrived; skip this stale result
           setOutput(result);
@@ -100,6 +117,7 @@ export default function App() {
           });
         }
       } catch (err) {
+        if (outdated()) return;
         setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
       } finally {
         runningRef.current = false;
@@ -122,7 +140,7 @@ export default function App() {
         <Sidebar
           models={MODELS}
           selectedModelId={modelId}
-          onSelectModel={setModelId}
+          onSelectModel={selectModel}
           output={output}
         />
 

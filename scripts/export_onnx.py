@@ -36,6 +36,7 @@ caps files at 100 MB) and set `onnxUrl` for the model in src/onnx/models.ts.
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 from pathlib import Path
 
@@ -114,7 +115,12 @@ def export(args) -> None:
     tokenizer = AutoTokenizer.from_pretrained(args.model)
     # Eager attention is required: SDPA/flash kernels don't return weights.
     model = AutoModel.from_pretrained(args.model, attn_implementation="eager").eval()
-    uses_token_types = "token_type_ids" in tokenizer.model_input_names
+    # Some tokenizers emit token_type_ids for models that never read them (DistilBERT
+    # loads as a BertTokenizer in transformers 5.x), so the model must accept it too.
+    uses_token_types = (
+        "token_type_ids" in tokenizer.model_input_names
+        and "token_type_ids" in inspect.signature(model.forward).parameters
+    )
     wrapper = AttentionExporter(model, args.with_qk).eval()
 
     enc, input_names, inputs = build_inputs(tokenizer, args.text, uses_token_types)

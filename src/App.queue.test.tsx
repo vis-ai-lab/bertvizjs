@@ -10,20 +10,25 @@ const fake = vi.hoisted(() => ({
   failNext: false,
   release: () => {},
   runs: [] as string[],
+  /** Model the fake worker holds, set by `load` like the real worker. */
+  loaded: null as string | null,
 }));
 
 vi.mock('./onnx/client', () => ({
   InferenceClient: class {
-    load = vi.fn(async (modelId: string): Promise<ModelLoadInfo> => ({
-      modelId,
-      source: { kind: 'local', onnxUrl: 'm.onnx', tokenizerBaseUrl: '/', description: 'm.onnx' },
-      inputNames: ['input_ids'],
-      outputNames: ['attentions'],
-      backend: 'wasm',
-      selfTest: { text: 'x', tokens: ['x'], shapes: { attentions: [1, 1, 1, 1, 1] } },
-      loadMs: 1,
-      runMs: 1,
-    }));
+    load = vi.fn(async (modelId: string): Promise<ModelLoadInfo> => {
+      fake.loaded = modelId;
+      return {
+        modelId,
+        source: { kind: 'local', onnxUrl: 'm.onnx', tokenizerBaseUrl: '/', description: 'm.onnx' },
+        inputNames: ['input_ids'],
+        outputNames: ['attentions'],
+        backend: 'wasm',
+        selfTest: { text: 'x', tokens: ['x'], shapes: { attentions: [1, 1, 1, 1, 1] } },
+        loadMs: 1,
+        runMs: 1,
+      };
+    });
     run = vi.fn(async (text: string): Promise<ModelOutput> => {
       fake.runs.push(text);
       const fail = fake.failNext;
@@ -37,7 +42,7 @@ vi.mock('./onnx/client', () => ({
       const n = tokens.length;
       const row = Array<number>(n).fill(1 / n);
       return {
-        modelId: 'bert-base-uncased',
+        modelId: fake.loaded ?? '',
         attention: { tokens, attention: [[Array.from({ length: n }, () => row)]] },
       };
     });
@@ -46,7 +51,7 @@ vi.mock('./onnx/client', () => ({
 }));
 
 beforeEach(() => {
-  Object.assign(fake, { holdNext: false, failNext: false, runs: [] });
+  Object.assign(fake, { holdNext: false, failNext: false, runs: [], loaded: null });
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => Response.json({ onnx: 'model.onnx', outputs: ['attentions'] })),

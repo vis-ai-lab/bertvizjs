@@ -37,7 +37,14 @@ export default function App() {
 
   // The worker is created lazily on first real run and reused across runs.
   const clientRef = useRef<InferenceClient | null>(null);
-  const loadedModelRef = useRef<string | null>(null);
+  // The last load queued in the worker: which model it will hold once that load
+  // finishes. The worker handles messages in order, so a run sent after `ready`
+  // resolves runs on `id` unless another load was queued since.
+  const workerModelRef = useRef<{
+    id: string;
+    ready: Promise<ModelLoadInfo>;
+    done: boolean;
+  } | null>(null);
   // Latest input wins: one run loop per model keeps running the newest requested
   // text until a result matches it; older results and errors are discarded.
   const runningForRef = useRef<number | null>(null); // requestRef value of the active loop
@@ -50,6 +57,8 @@ export default function App() {
   const selectModel = (id: string) => {
     if (id === modelId) return;
     requestRef.current++;
+    // Live updates resume only after the new model's first Visualize.
+    setLoadedModelId(null);
     wantedTextRef.current = null;
     shownTextRef.current = null;
     setModelId(id);
@@ -75,6 +84,23 @@ export default function App() {
     };
   }, [modelId]);
 
+  /** Queues a load of `id` unless it is already the last load queued; resolves when it finishes. */
+  const loadModel = (client: InferenceClient, id: string): Promise<ModelLoadInfo> => {
+    let entry = workerModelRef.current;
+    if (entry?.id !== id) {
+      const queued = { id, ready: client.load(id), done: false };
+      workerModelRef.current = entry = queued;
+      queued.ready.then(
+        () => (queued.done = true),
+        () => {
+          // Let the next run retry a failed load.
+          if (workerModelRef.current === queued) workerModelRef.current = null;
+        },
+      );
+    }
+    return entry.ready;
+  };
+
   /** Runs `text`; `live` runs come from typing and skip the busy status and repeats. */
   const handleRun = useCallback(
     async (text: string, live = false) => {
@@ -94,22 +120,23 @@ export default function App() {
       const fail = (err: unknown) =>
         setStatus({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
       try {
-        clientRef.current ??= new InferenceClient();
-        if (loadedModelRef.current !== modelId) {
+        const client = (clientRef.current ??= new InferenceClient());
+        const current = workerModelRef.current;
+        if (current?.id !== modelId || !current.done) {
           setStatus({ kind: 'loading', message: `Loading ${config.label}…` });
-          const info = await clientRef.current.load(modelId);
-          // The worker now holds this model even if the request is outdated.
-          loadedModelRef.current = modelId;
-          setLoadInfo(info);
-          setLoadedModelId(modelId);
-          if (outdated()) return;
         }
+        // Wait for this model, queuing its load if another model was loaded last,
+        // e.g. a DistilBERT load still pending after switching back to BERT.
+        const info = await loadModel(client, modelId);
+        setLoadInfo(info);
+        if (outdated()) return;
+        setLoadedModelId(modelId);
         for (;;) {
           const next: string = wantedTextRef.current ?? text;
           if (!live) setStatus({ kind: 'loading', message: 'Running model…' });
           let result: ModelOutput;
           try {
-            result = await clientRef.current.run(next);
+            result = await client.run(next);
           } catch (err) {
             if (outdated()) return;
             if (wantedTextRef.current !== next) continue; // a correction is waiting; run it
@@ -118,6 +145,12 @@ export default function App() {
             return;
           }
           if (outdated()) return;
+          if (result.modelId !== modelId) {
+            workerModelRef.current = null; // reload on the next run
+            throw new Error(
+              `Expected output from ${modelId} but got ${result.modelId}. Run again.`,
+            );
+          }
           if (wantedTextRef.current !== next) continue; // newer text arrived; skip this result
           shownTextRef.current = next;
           setOutput(result);

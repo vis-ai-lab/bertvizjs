@@ -4,31 +4,69 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import type { ModelLoadInfo, ModelOutput } from './types';
 
+/**
+ * The fake client behaves like the real worker: requests run one at a time in
+ * order, and `run` uses whichever model the last finished `load` left behind.
+ */
 const fake = vi.hoisted(() => ({
   /** When set, `run` waits for `release()` before resolving. */
   hold: false,
+  /** A model id whose `load` waits for `release()` before resolving. */
+  holdLoadOf: null as string | null,
   release: () => {},
+  /** Model each `run` executed on, in order. */
+  ranOn: [] as (string | null)[],
+  /** Models with a local export. */
+  exported: ['bert-base-uncased'],
 }));
 
 vi.mock('./onnx/client', () => ({
   InferenceClient: class {
-    load = vi.fn(async (modelId: string): Promise<ModelLoadInfo> => ({
-      modelId,
-      source: { kind: 'local', onnxUrl: 'm.onnx', tokenizerBaseUrl: '/', description: 'm.onnx' },
-      inputNames: ['input_ids'],
-      outputNames: ['attentions'],
-      backend: 'wasm',
-      selfTest: { text: 'x', tokens: ['x'], shapes: { attentions: [1, 1, 1, 1, 1] } },
-      loadMs: 1,
-      runMs: 1,
-    }));
-    run = vi.fn(async (): Promise<ModelOutput> => {
-      if (fake.hold) await new Promise<void>((resolve) => (fake.release = resolve));
-      return {
-        modelId: 'bert-base-uncased',
-        attention: { tokens: ['[CLS]', 'zebra', '[SEP]'], attention: [[identity(3)]] },
-      };
-    });
+    private queue: Promise<unknown> = Promise.resolve();
+    private current: string | null = null;
+
+    private enqueue<T>(task: () => Promise<T>): Promise<T> {
+      const result = this.queue.then(task);
+      this.queue = result.catch(() => {});
+      return result;
+    }
+
+    load = vi.fn((modelId: string) =>
+      this.enqueue(async (): Promise<ModelLoadInfo> => {
+        if (fake.holdLoadOf === modelId) {
+          fake.holdLoadOf = null;
+          await new Promise<void>((resolve) => (fake.release = resolve));
+        }
+        this.current = modelId;
+        return {
+          modelId,
+          source: {
+            kind: 'local',
+            onnxUrl: 'm.onnx',
+            tokenizerBaseUrl: '/',
+            description: 'm.onnx',
+          },
+          inputNames: ['input_ids'],
+          outputNames: ['attentions'],
+          backend: 'wasm',
+          selfTest: { text: 'x', tokens: ['x'], shapes: { attentions: [1, 1, 1, 1, 1] } },
+          loadMs: 1,
+          runMs: 1,
+        };
+      }),
+    );
+
+    run = vi.fn(() =>
+      this.enqueue(async (): Promise<ModelOutput> => {
+        if (fake.hold) await new Promise<void>((resolve) => (fake.release = resolve));
+        fake.ranOn.push(this.current);
+        return {
+          modelId: this.current ?? '',
+          attention: { tokens: ['[CLS]', 'zebra', '[SEP]'], attention: [[identity(3)]] },
+        };
+      }),
+    );
+
     dispose = vi.fn();
   },
 }));
@@ -40,12 +78,16 @@ function identity(n: number) {
 }
 
 beforeEach(() => {
-  fake.hold = false;
-  // Only BERT has a local export.
+  Object.assign(fake, {
+    hold: false,
+    holdLoadOf: null,
+    ranOn: [],
+    exported: ['bert-base-uncased'],
+  });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
-      url.includes('/models/bert-base-uncased/')
+      fake.exported.some((id) => url.includes(`/models/${id}/`))
         ? Response.json({ onnx: 'model.onnx', outputs: ['attentions'] })
         : new Response(null, { status: 404 }),
     ),
@@ -53,6 +95,7 @@ beforeEach(() => {
 });
 
 const tokens = () => screen.getByRole('list', { name: 'Tokens' });
+const modelSelect = () => screen.getByLabelText('Model');
 
 async function runBert(user: ReturnType<typeof userEvent.setup>) {
   render(<App />);
@@ -66,7 +109,7 @@ describe('App model switching', () => {
     await runBert(user);
     await waitFor(() => expect(tokens()).toHaveTextContent('zebra'));
 
-    await user.selectOptions(screen.getByLabelText('Model'), 'distilbert-base-uncased');
+    await user.selectOptions(modelSelect(), 'distilbert-base-uncased');
     await screen.findByText(/synthetic sample data/);
     expect(tokens()).not.toHaveTextContent('zebra');
     expect(tokens()).toHaveTextContent('cat');
@@ -79,12 +122,36 @@ describe('App model switching', () => {
     await runBert(user);
     await screen.findByText('Running model…');
 
-    await user.selectOptions(screen.getByLabelText('Model'), 'distilbert-base-uncased');
+    await user.selectOptions(modelSelect(), 'distilbert-base-uncased');
     await screen.findByText(/synthetic sample data/);
     fake.release();
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(tokens()).not.toHaveTextContent('zebra');
     expect(screen.getByRole('status')).toHaveTextContent(/synthetic sample data/);
+  });
+
+  it('runs BERT, not a still-loading DistilBERT, after switching BERT → DistilBERT → BERT', async () => {
+    const user = userEvent.setup();
+    fake.exported = ['bert-base-uncased', 'distilbert-base-uncased'];
+    await runBert(user);
+    await screen.findByText(/BERT base \(uncased\): /);
+
+    // Start a DistilBERT load that stays pending…
+    fake.holdLoadOf = 'distilbert-base-uncased';
+    await user.selectOptions(modelSelect(), 'distilbert-base-uncased');
+    await screen.findByText(/Found ONNX model/);
+    await user.click(screen.getByRole('button', { name: 'Visualize' }));
+    await screen.findByText(/Loading DistilBERT/);
+
+    // …then go back to BERT and run it while that load is still queued.
+    await user.selectOptions(modelSelect(), 'bert-base-uncased');
+    await screen.findByText(/Found ONNX model/);
+    await user.click(screen.getByRole('button', { name: 'Visualize' }));
+    fake.release();
+
+    await screen.findByText(/BERT base \(uncased\): /);
+    expect(fake.ranOn.at(-1)).toBe('bert-base-uncased');
+    expect(screen.getByText('bert-base-uncased', { selector: 'dd' })).toBeInTheDocument();
   });
 });

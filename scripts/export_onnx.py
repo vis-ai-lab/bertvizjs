@@ -16,9 +16,10 @@ By default everything the browser needs is written to public/models/<name>/
 
     model.onnx              fp32 export
     model_quantized.onnx    dynamic int8 export (--quantize)
-    tokenizer.json, tokenizer_config.json, vocab.txt, ...
+    tokenizer.json, tokenizer_config.json
     config.json             Hugging Face model config
-    manifest.json           which .onnx file to load (fp32 unless --use-quantized) + output shapes
+    manifest.json           which .onnx file to load (fp32 unless --use-quantized), its inputs
+                            and the sample output shapes
 
 `npm run dev` then serves the model at /models/<name>/ and the app loads it
 instead of the synthetic sample data.

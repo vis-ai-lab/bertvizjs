@@ -13,8 +13,8 @@ src/
   test/              Vitest setup
 scripts/
   export_onnx.py     Export HF models to ONNX with attention (and Q/K) outputs
-public/models/       Local exports from export_onnx.py (git-ignored), served at /models/
   make_synthetic_fixture.mjs   Regenerate src/fixtures/sample-attention.json
+public/models/       Local exports from export_onnx.py (git-ignored), served at /models/
 ```
 
 ## Data shapes
@@ -38,10 +38,11 @@ dropped:
    the tokenizer files, `config.json` and a `manifest.json` naming the `.onnx` file to load:
    `model.onnx` by default, or `model_quantized.onnx` with `--use-quantized`. Dynamic int8
    quantization shifts BERT attention weights by up to ~0.3 to 0.7, so use fp32 when accuracy
-   matters. `<name>` defaults to the last part of the model id
-   and must match the `id` in `src/onnx/models.ts`. The script checks every ONNX output
-   against PyTorch, and with `--fixture` also writes a real-model JSON fixture to
-   `src/fixtures/`. `--with-qk` currently supports BERT, RoBERTa and DistilBERT.
+   matters. `<name>` defaults to the last part of the model id and must match the `id` in
+   `src/onnx/models.ts`. The script checks every ONNX output against PyTorch, records the
+   graph's actual inputs in the manifest (DistilBERT has no `token_type_ids`), and with
+   `--fixture` also writes a real-model JSON fixture to `src/fixtures/`. `--with-qk`
+   currently supports BERT, RoBERTa and DistilBERT.
 
 2. Run `npm run dev`. The app finds `/models/<id>/manifest.json` and loads that model in the
    worker instead of the synthetic sample. After the first Visualize, the "Model check" panel
@@ -49,10 +50,11 @@ dropped:
    console logs the output shapes of each run.
 
 3. For the deployed site, upload the `.onnx` file to a Hugging Face Hub model repo. GitHub
-   Pages limits files to 100 MB, so models are not committed here. The quantized file keeps
-   downloads small but is less exact (see above). Then set `onnxUrl` for the model in `src/onnx/models.ts`, e.g.
-   `https://huggingface.co/<org>/<repo>/resolve/main/model_quantized.onnx`. A local export
-   takes precedence over `onnxUrl` (see `src/onnx/source.ts`).
+   Pages limits files to 100 MB, so models are not committed here. Then set `onnxUrl` for
+   the model in `src/onnx/models.ts`, e.g.
+   `https://huggingface.co/<org>/<repo>/resolve/main/model.onnx`. `model_quantized.onnx` is
+   about 4× smaller but less exact (see above). A local export takes precedence over
+   `onnxUrl` (see `src/onnx/source.ts`).
 
 The output names `attentions`, `queries` and `keys` are a contract between
 `scripts/export_onnx.py` and `src/onnx/session.ts`. Change both together.

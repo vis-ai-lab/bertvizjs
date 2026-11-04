@@ -5,6 +5,9 @@ import type { WorkerRequest, WorkerResponse } from './protocol';
 const gate = vi.hoisted(() => ({
   armed: false,
   release: () => {},
+  /** Ids of sessions whose `release()` was called; sessions are numbered by creation. */
+  released: [] as number[],
+  created: 0,
 }));
 
 vi.mock('./source', () => ({
@@ -27,9 +30,12 @@ vi.mock('./session', () => ({
   fetchModelBytes: async () => new Uint8Array(),
   candidateBackends: async () => ['wasm'],
   createSession: async () => ({
+    id: ++gate.created,
+    async release(this: { id: number }) {
+      gate.released.push(this.id);
+    },
     inputNames: ['input_ids', 'attention_mask'],
     outputNames: ['attentions'],
-    release: async () => {},
     run: async () => {
       if (gate.armed) {
         gate.armed = false;
@@ -47,6 +53,8 @@ let replies: WorkerResponse[];
 beforeEach(async () => {
   replies = [];
   gate.armed = false;
+  gate.released = [];
+  gate.created = 0;
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(self, 'postMessage').mockImplementation((msg: unknown) => {
     replies.push(msg as WorkerResponse);
@@ -90,5 +98,15 @@ describe('inference worker', () => {
 
     await vi.waitFor(() => expect(replyTo(2)?.type).toBe('loaded'));
     expect(replyTo(1)).toMatchObject({ type: 'error', message: 'No model loaded' });
+  });
+
+  it('releases the previous model’s session when another model loads', async () => {
+    send({ type: 'load', requestId: 1, modelId: 'bert-base-uncased' });
+    await vi.waitFor(() => expect(replyTo(1)?.type).toBe('loaded'));
+    expect(gate.released).toEqual([]);
+
+    send({ type: 'load', requestId: 2, modelId: 'distilbert-base-uncased' });
+    await vi.waitFor(() => expect(replyTo(2)?.type).toBe('loaded'));
+    expect(gate.released).toEqual([1]);
   });
 });

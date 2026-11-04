@@ -35,8 +35,9 @@ text ─▶ @huggingface/tokenizers ─▶ onnxruntime-web (Web Worker) ─▶ a
 
 Stock ONNX models on the Hugging Face Hub do **not** output attention weights. Models must be
 exported with `scripts/export_onnx.py`, which adds stacked `attentions` (and optionally `queries`
-/ `keys` for Neuron View) as graph outputs. Until an exported model is configured in
-`src/onnx/models.ts`, the app shows synthetic sample data from `src/fixtures/`.
+/ `keys` for Neuron View) as graph outputs. Until a model is exported locally (below) or an
+`onnxUrl` is configured in `src/onnx/models.ts`, the app shows synthetic sample data from
+`src/fixtures/`.
 
 To run real BERT locally:
 

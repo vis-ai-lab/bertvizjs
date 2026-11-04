@@ -32,6 +32,11 @@ async function load(modelId: string): Promise<ModelLoadInfo> {
   if (!source) {
     throw new Error(`No ONNX export found for ${modelId}. See scripts/export_onnx.py.`);
   }
+  // Free the previous model's ONNX session (hundreds of MB of WASM memory) first.
+  // Until this load succeeds no model is loaded, so runs fail instead of using it.
+  model?.session.release().catch(() => {});
+  model = null;
+
   const loadStart = performance.now();
   const [tokenizer, session] = await Promise.all([
     loadTokenizer(source.tokenizerBaseUrl),

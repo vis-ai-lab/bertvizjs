@@ -16,6 +16,12 @@ const fake = vi.hoisted(() => ({
   release: () => {},
   /** Model each `run` executed on, in order. */
   ranOn: [] as (string | null)[],
+  /** A model id whose next `load` fails. */
+  failLoadOf: null as string | null,
+  /** When set, the next `run` reports a different model than the one loaded. */
+  wrongModelOnce: false,
+  /** Every `load` call, in order. */
+  loads: [] as string[],
   /** Models with a local export. */
   exported: ['bert-base-uncased'],
 }));
@@ -33,6 +39,12 @@ vi.mock('./onnx/client', () => ({
 
     load = vi.fn((modelId: string) =>
       this.enqueue(async (): Promise<ModelLoadInfo> => {
+        fake.loads.push(modelId);
+        if (fake.failLoadOf === modelId) {
+          fake.failLoadOf = null;
+          this.current = null;
+          throw new Error(`load failed for ${modelId}`);
+        }
         if (fake.holdLoadOf === modelId) {
           fake.holdLoadOf = null;
           await new Promise<void>((resolve) => (fake.release = resolve));
@@ -59,8 +71,10 @@ vi.mock('./onnx/client', () => ({
       this.enqueue(async (): Promise<ModelOutput> => {
         if (fake.hold) await new Promise<void>((resolve) => (fake.release = resolve));
         fake.ranOn.push(this.current);
+        const wrong = fake.wrongModelOnce;
+        fake.wrongModelOnce = false;
         return {
-          modelId: this.current ?? '',
+          modelId: wrong ? 'gpt2' : (this.current ?? ''),
           attention: { tokens: ['[CLS]', 'zebra', '[SEP]'], attention: [[identity(3)]] },
         };
       }),
@@ -80,6 +94,9 @@ beforeEach(() => {
   Object.assign(fake, {
     hold: false,
     holdLoadOf: null,
+    failLoadOf: null,
+    wrongModelOnce: false,
+    loads: [],
     ranOn: [],
     exported: ['bert-base-uncased'],
   });
@@ -152,5 +169,29 @@ describe('App model switching', () => {
     await screen.findByText(/BERT base \(uncased\): /);
     expect(fake.ranOn.at(-1)).toBe('bert-base-uncased');
     expect(screen.getByText('bert-base-uncased', { selector: 'dd' })).toBeInTheDocument();
+  });
+
+  it('retries a failed load on the next Visualize', async () => {
+    const user = userEvent.setup();
+    fake.failLoadOf = 'bert-base-uncased';
+    await runBert(user);
+    await screen.findByText('load failed for bert-base-uncased');
+
+    await user.click(screen.getByRole('button', { name: 'Visualize' }));
+    await screen.findByText(/BERT base \(uncased\): /);
+    expect(fake.loads).toEqual(['bert-base-uncased', 'bert-base-uncased']);
+    expect(tokens()).toHaveTextContent('zebra');
+  });
+
+  it('rejects output from the wrong model and reloads on the next run', async () => {
+    const user = userEvent.setup();
+    fake.wrongModelOnce = true;
+    await runBert(user);
+    await screen.findByText(/Expected output from bert-base-uncased but got gpt2/);
+    expect(tokens()).not.toHaveTextContent('zebra');
+
+    await user.click(screen.getByRole('button', { name: 'Visualize' }));
+    await screen.findByText(/BERT base \(uncased\): /);
+    expect(fake.loads).toEqual(['bert-base-uncased', 'bert-base-uncased']);
   });
 });

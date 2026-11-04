@@ -110,7 +110,9 @@ export default function App() {
       const result = await client.run(prompt);
       if (outdated()) return;
       if (result.modelId !== modelId) {
-        workerModelRef.current = null; // reload on the next run
+        // Defensive: the ordered worker makes this unreachable. Reload on the next run,
+        // without dropping a newer load queued for another model meanwhile.
+        if (workerModelRef.current?.id === modelId) workerModelRef.current = null;
         throw new Error(`Expected output from ${modelId} but got ${result.modelId}. Run again.`);
       }
       setOutput(result);

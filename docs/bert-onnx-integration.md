@@ -71,7 +71,11 @@ Any Python ≥ 3.10 with a normal `pip install -r scripts/requirements.txt` work
   `tokenizer.json`, `tokenizer_config.json` and `config.json` next to the model, so the browser
   needs nothing from the Hub.
 - **`manifest.json`**: names the `.onnx` file the app should load and records the inputs,
-  outputs and sample output shapes. The app uses it to detect a local export.
+  outputs and sample output shapes. The app uses it to detect a local export. The inputs come
+  from the exported graph (`session.get_inputs()`), not the tokenizer.
+- **`token_type_ids`** is only exported when the tokenizer emits it _and_ the model's `forward`
+  accepts it. In transformers 5.x, DistilBERT loads a `BertTokenizer` that still emits
+  `token_type_ids`, so its graph takes only `input_ids` and `attention_mask`.
 - **Verification of both files**: the fp32 and quantized models are each run with onnxruntime
   and compared output-by-output with PyTorch.
 - **`--use-quantized`**: points the manifest at `model_quantized.onnx`. The default is fp32
@@ -205,6 +209,5 @@ number against PyTorch.
 
 1. Host an export on the Hub and set `onnxUrl` so the deployed site uses real BERT. Consider an
    fp16 export to halve the download without int8's attention error.
-2. Run DistilBERT through the same export (`distilbert/distilbert-base-uncased --with-qk`).
-3. Compare browser attention numerically with a `--fixture` export in an opt-in end-to-end test.
-4. Add sentence-pair input so Head View can show `sentenceBStart`.
+2. Compare browser attention numerically with a `--fixture` export in an opt-in end-to-end test.
+3. Add sentence-pair input so Head View can show `sentenceBStart`.

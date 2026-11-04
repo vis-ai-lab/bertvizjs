@@ -133,4 +133,23 @@ describe('App live run queue', () => {
     expect(tokens()).toHaveTextContent('quick');
     expect(screen.getByRole('status')).toHaveTextContent('DistilBERT');
   });
+
+  it('pauses live updates after a model switch until the next Visualize', async () => {
+    const { user, setText } = await setup();
+    await setText('first');
+    await user.click(screen.getByRole('button', { name: 'Visualize' }));
+    await waitFor(() => expect(tokens()).toHaveTextContent('first'));
+
+    // Switch away and back without pressing Visualize, then type.
+    await user.selectOptions(screen.getByLabelText('Model'), 'distilbert-base-uncased');
+    await screen.findByText(/Found ONNX model/);
+    await user.selectOptions(screen.getByLabelText('Model'), 'bert-base-uncased');
+    await screen.findByText(/Found ONNX model/);
+    await setText('second');
+    await pastDebounce();
+    expect(fake.runs).toEqual(['first']); // typing alone must not load or run a model
+
+    await user.click(screen.getByRole('button', { name: 'Visualize' }));
+    await waitFor(() => expect(tokens()).toHaveTextContent('second'));
+  });
 });

@@ -156,24 +156,37 @@ def export(args) -> None:
         quantize_dynamic(str(onnx_path), str(q_path), weight_type=QuantType.QUInt8)
         print(f"Quantized  {q_path}")
 
-    shapes = verify(onnx_path, wrapper, enc, input_names, inputs)
+    shapes, graph_inputs = verify(onnx_path, wrapper, enc, inputs)
     if q_path:
-        verify(q_path, wrapper, enc, input_names, inputs)
+        verify(q_path, wrapper, enc, inputs)
 
     # fp32 by default: int8 weights shift BERT attention weights by up to ~0.3-0.7.
     default_onnx = q_path if q_path and args.use_quantized else onnx_path
-    write_manifest(out_dir, args, default_onnx.name, input_names, output_names, shapes)
+    write_manifest(out_dir, args, default_onnx.name, graph_inputs, output_names, shapes)
 
     if args.fixture:
         write_fixture(args, tokenizer, wrapper, enc, inputs)
 
 
-def verify(onnx_path: Path, wrapper, enc, input_names, inputs) -> dict[str, list[int]]:
-    """Runs the ONNX model with onnxruntime and compares every output to PyTorch."""
+def verify(onnx_path: Path, wrapper, enc, inputs) -> tuple[dict[str, list[int]], list[str]]:
+    """
+    Runs the ONNX model with onnxruntime and compares every output to PyTorch.
+    Returns the output shapes and the graph's actual input names.
+
+    Feeds only the inputs the graph declares: the exporter drops inputs the model
+    never reads, e.g. token_type_ids for DistilBERT, whose tokenizer still emits it.
+    """
     import onnxruntime as ort
 
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-    ort_out = session.run(None, {n: enc[n].numpy() for n in input_names})
+    graph_inputs = [i.name for i in session.get_inputs()]
+    missing = [n for n in graph_inputs if n not in enc]
+    if missing:
+        raise SystemExit(f"{onnx_path.name} expects inputs the tokenizer does not produce: {missing}")
+    dropped = [n for n in enc.keys() if n not in graph_inputs]
+    if dropped:
+        print(f"Note       {onnx_path.name} does not use {', '.join(dropped)}")
+    ort_out = session.run(None, {n: enc[n].numpy() for n in graph_inputs})
     with torch.no_grad():
         torch_out = wrapper(*inputs)
     torch_out = torch_out if isinstance(torch_out, tuple) else (torch_out,)
@@ -182,7 +195,7 @@ def verify(onnx_path: Path, wrapper, enc, input_names, inputs) -> dict[str, list
         diff = float(np.abs(a - b.numpy()).max())
         shapes[name.name] = list(a.shape)
         print(f"Verified   {onnx_path.name} {name.name} {list(a.shape)} max|Δ|={diff:.2e}")
-    return shapes
+    return shapes, graph_inputs
 
 
 def write_manifest(out_dir: Path, args, onnx_file: str, input_names, output_names, shapes) -> None:

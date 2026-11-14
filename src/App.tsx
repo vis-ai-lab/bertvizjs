@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
-import { ModelView, type HeadRef } from './components/ModelView';
+import { HeadView } from './components/HeadView';
+import { ModelView } from './components/ModelView';
 import { PromptInput } from './components/PromptInput';
 import { RuntimeOutputPanel, type RuntimeStatus } from './components/RuntimeOutputPanel';
 import { ViewTabs } from './components/ViewTabs';
@@ -14,8 +15,8 @@ import {
   MODELS,
   resolveModelSource,
 } from './onnx';
-import type { ModelLoadInfo, ModelOutput, ModelSource, VisualizationView } from './types';
-import { HeadView, NeuronView } from './visualizations';
+import type { HeadRef, ModelLoadInfo, ModelOutput, ModelSource, VisualizationView } from './types';
+import { NeuronView } from './visualizations';
 
 const DEMO_MESSAGE =
   'No exported ONNX model is configured yet. Showing synthetic sample data for “the cat sat on the mat”.';
@@ -224,7 +225,11 @@ export default function App() {
                   onClearSelection={() => setSelectedHead(null)}
                 />
               ) : view === 'head' ? (
-                <HeadView data={output.attention} />
+                <HeadView
+                  data={output.attention}
+                  selectedHead={selectedHead}
+                  onSelectHead={(layer, head) => setSelectedHead({ layer, head })}
+                />
               ) : (
                 <NeuronView output={output} />
               )}

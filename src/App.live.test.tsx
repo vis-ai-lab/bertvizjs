@@ -62,5 +62,14 @@ describe('App with a local ONNX export', () => {
     // Debounced: typing " sat" triggers one run, not one per keystroke.
     expect(run).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('button', { name: 'sat' })).toBeInTheDocument();
+
+    // Head View re-renders from the same live output.
+    await user.click(screen.getByRole('tab', { name: 'Head View' }));
+    await user.type(input, ' down');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Query token down' })).toBeInTheDocument(),
+    );
+    expect(run).toHaveBeenLastCalledWith('the cat sat down');
+    expect(screen.getAllByTestId('attention-link')).toHaveLength(6 * 6);
   });
 });

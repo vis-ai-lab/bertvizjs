@@ -6,7 +6,9 @@
 src/
   components/        React UI (layout/, prompt input, tabs, runtime status)
     ModelView/       Model View: layers × heads grid, filters, head detail, selection callbacks
-  visualizations/    Head / Neuron views and shared SVG pieces (D3 for scales/layout)
+    HeadView/        Head View: one head's query → key lines, layer/head pickers, weight readout
+    shared/          Helpers both views use (head colours, shape check, token layout)
+  visualizations/    Neuron View and shared SVG pieces (D3 for scales/layout)
   onnx/              Tokenizer, ONNX session, Web Worker + typed client, tensor reshaping
   types/             Shared interfaces (AttentionData, ModelOutput, ModelConfig)
   fixtures/          Sample ModelOutput JSON for offline development and tests

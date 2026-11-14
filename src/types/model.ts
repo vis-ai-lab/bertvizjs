@@ -13,3 +13,30 @@ export interface ModelConfig {
    */
   onnxUrl: string | null;
 }
+
+/** Where the worker loads a model's ONNX file and tokenizer from. */
+export interface ModelSource {
+  /** `local`: an export under `public/models/<id>/`; `remote`: the configured `onnxUrl`. */
+  kind: 'local' | 'remote';
+  onnxUrl: string;
+  /** URL prefix containing `tokenizer.json` and `tokenizer_config.json`. */
+  tokenizerBaseUrl: string;
+  /** Human-readable location for status messages. */
+  description: string;
+}
+
+/** Returned by the worker after loading a model and running a self-test input. */
+export interface ModelLoadInfo {
+  modelId: string;
+  source: ModelSource;
+  inputNames: string[];
+  outputNames: string[];
+  selfTest: {
+    text: string;
+    tokens: string[];
+    /** Raw ONNX output dims, e.g. `attentions: [12, 1, 12, 8, 8]`. */
+    shapes: Record<string, number[]>;
+  };
+  loadMs: number;
+  runMs: number;
+}

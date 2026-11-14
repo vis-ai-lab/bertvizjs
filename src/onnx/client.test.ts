@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sampleOutput } from '../fixtures';
+import type { ModelLoadInfo } from '../types';
 import { InferenceClient } from './client';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
@@ -26,16 +27,30 @@ class FakeWorker {
 
 const asWorker = (fake: FakeWorker) => fake as unknown as Worker;
 
+const loadInfo = (modelId: string): ModelLoadInfo => ({
+  modelId,
+  source: { kind: 'local', onnxUrl: 'm.onnx', tokenizerBaseUrl: '/', description: 'm.onnx' },
+  inputNames: ['input_ids', 'attention_mask'],
+  outputNames: ['attentions'],
+  selfTest: {
+    text: 'hi',
+    tokens: ['[CLS]', 'hi', '[SEP]'],
+    shapes: { attentions: [1, 1, 1, 3, 3] },
+  },
+  loadMs: 1,
+  runMs: 1,
+});
+
 describe('InferenceClient', () => {
-  it('resolves run() with the worker result', async () => {
+  it('resolves load() with the self-test info and run() with the result', async () => {
     const fake = new FakeWorker((req) =>
       req.type === 'run'
         ? { type: 'result', requestId: req.requestId, output: sampleOutput }
-        : { type: 'loaded', requestId: req.requestId, modelId: req.modelId },
+        : { type: 'loaded', requestId: req.requestId, info: loadInfo(req.modelId) },
     );
     const client = new InferenceClient(asWorker(fake));
 
-    await expect(client.load('bert-base-uncased')).resolves.toBeUndefined();
+    await expect(client.load('bert-base-uncased')).resolves.toEqual(loadInfo('bert-base-uncased'));
     await expect(client.run('hello')).resolves.toBe(sampleOutput);
   });
 
@@ -54,7 +69,7 @@ describe('InferenceClient', () => {
     const fake = new FakeWorker((req) => ({
       type: 'loaded',
       requestId: req.requestId,
-      modelId: '',
+      info: loadInfo(''),
     }));
     fake.postMessage = () => {}; // never replies
     const client = new InferenceClient(asWorker(fake));

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import App from './App';
 
 describe('App', () => {
@@ -23,6 +23,19 @@ describe('App', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent(/synthetic sample data/);
     expect(screen.getByRole('img', { name: 'Layer 0 head 0' })).toBeInTheDocument();
+  });
+
+  it('reports a local ONNX export when one is served', async () => {
+    const manifest = { onnx: 'model_quantized.onnx', outputs: ['attentions'] };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(manifest)),
+    );
+    render(<App />);
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Found ONNX model at /models/bert-base-uncased/model_quantized.onnx',
+    );
   });
 
   it('switches between visualization views', async () => {

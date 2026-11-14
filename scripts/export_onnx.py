@@ -11,19 +11,33 @@ vectors), so this script wraps the model and exposes them as stacked outputs:
 
 These names must match OUTPUT_NAMES in src/onnx/session.ts.
 
+By default everything the browser needs is written to public/models/<name>/
+(git-ignored), where <name> matches the model id in src/onnx/models.ts:
+
+    model.onnx              fp32 export
+    model_quantized.onnx    dynamic int8 export (--quantize)
+    tokenizer.json, tokenizer_config.json
+    config.json             Hugging Face model config
+    manifest.json           which .onnx file to load (fp32 unless --use-quantized), its inputs
+                            and the sample output shapes
+
+`npm run dev` then serves the model at /models/<name>/ and the app loads it
+instead of the synthetic sample data.
+
 Examples:
     pip install -r scripts/requirements.txt
     python scripts/export_onnx.py google-bert/bert-base-uncased --with-qk --quantize
     python scripts/export_onnx.py distilbert/distilbert-base-uncased --fixture \\
         --text "The cat sat on the mat."
 
-Upload the resulting .onnx to the Hugging Face Hub (GitHub Pages caps files at
-100 MB) and set `onnxUrl` for the model in src/onnx/models.ts.
+For the deployed site, upload the .onnx to the Hugging Face Hub (GitHub Pages
+caps files at 100 MB) and set `onnxUrl` for the model in src/onnx/models.ts.
 """
 
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 from pathlib import Path
 
@@ -102,7 +116,12 @@ def export(args) -> None:
     tokenizer = AutoTokenizer.from_pretrained(args.model)
     # Eager attention is required: SDPA/flash kernels don't return weights.
     model = AutoModel.from_pretrained(args.model, attn_implementation="eager").eval()
-    uses_token_types = "token_type_ids" in tokenizer.model_input_names
+    # Some tokenizers emit token_type_ids for models that never read them (DistilBERT
+    # loads as a BertTokenizer in transformers 5.x), so the model must accept it too.
+    uses_token_types = (
+        "token_type_ids" in tokenizer.model_input_names
+        and "token_type_ids" in inspect.signature(model.forward).parameters
+    )
     wrapper = AttentionExporter(model, args.with_qk).eval()
 
     enc, input_names, inputs = build_inputs(tokenizer, args.text, uses_token_types)
@@ -116,9 +135,12 @@ def export(args) -> None:
         dynamic_axes[OUTPUT_NAMES["queries"]] = {1: "batch", 3: "seq"}
         dynamic_axes[OUTPUT_NAMES["keys"]] = {1: "batch", 3: "seq"}
 
-    out_dir = Path(args.out_dir) / args.model.replace("/", "__")
+    out_dir = Path(args.out_dir) / (args.name or args.model.split("/")[-1])
     out_dir.mkdir(parents=True, exist_ok=True)
     onnx_path = out_dir / "model.onnx"
+    # Tokenizer + config next to the weights so the browser needs nothing from the Hub.
+    tokenizer.save_pretrained(out_dir)
+    model.config.save_pretrained(out_dir)
 
     with torch.no_grad():
         torch.onnx.export(
@@ -133,6 +155,7 @@ def export(args) -> None:
         )
     print(f"Exported {onnx_path}")
 
+    q_path = None
     if args.quantize:
         from onnxruntime.quantization import QuantType, quantize_dynamic
 
@@ -140,23 +163,61 @@ def export(args) -> None:
         quantize_dynamic(str(onnx_path), str(q_path), weight_type=QuantType.QUInt8)
         print(f"Quantized  {q_path}")
 
-    verify(onnx_path, wrapper, enc, input_names, inputs)
+    shapes, graph_inputs = verify(onnx_path, wrapper, enc, inputs)
+    if q_path:
+        verify(q_path, wrapper, enc, inputs)
+
+    # fp32 by default: int8 weights shift BERT attention weights by up to ~0.3-0.7.
+    default_onnx = q_path if q_path and args.use_quantized else onnx_path
+    write_manifest(out_dir, args, default_onnx.name, graph_inputs, output_names, shapes)
 
     if args.fixture:
         write_fixture(args, tokenizer, wrapper, enc, inputs)
 
 
-def verify(onnx_path: Path, wrapper, enc, input_names, inputs) -> None:
+def verify(onnx_path: Path, wrapper, enc, inputs) -> tuple[dict[str, list[int]], list[str]]:
+    """
+    Runs the ONNX model with onnxruntime and compares every output to PyTorch.
+    Returns the output shapes and the graph's actual input names.
+
+    Feeds only the inputs the graph declares: the exporter drops inputs the model
+    never reads, e.g. token_type_ids for DistilBERT, whose tokenizer still emits it.
+    """
     import onnxruntime as ort
 
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-    ort_out = session.run(None, {n: enc[n].numpy() for n in input_names})
+    graph_inputs = [i.name for i in session.get_inputs()]
+    missing = [n for n in graph_inputs if n not in enc]
+    if missing:
+        raise SystemExit(f"{onnx_path.name} expects inputs the tokenizer does not produce: {missing}")
+    dropped = [n for n in enc.keys() if n not in graph_inputs]
+    if dropped:
+        print(f"Note       {onnx_path.name} does not use {', '.join(dropped)}")
+    ort_out = session.run(None, {n: enc[n].numpy() for n in graph_inputs})
     with torch.no_grad():
         torch_out = wrapper(*inputs)
     torch_out = torch_out if isinstance(torch_out, tuple) else (torch_out,)
+    shapes = {}
     for name, a, b in zip(session.get_outputs(), ort_out, torch_out):
         diff = float(np.abs(a - b.numpy()).max())
-        print(f"Verified   {name.name} {list(a.shape)} max|Δ|={diff:.2e}")
+        shapes[name.name] = list(a.shape)
+        print(f"Verified   {onnx_path.name} {name.name} {list(a.shape)} max|Δ|={diff:.2e}")
+    return shapes, graph_inputs
+
+
+def write_manifest(out_dir: Path, args, onnx_file: str, input_names, output_names, shapes) -> None:
+    """Describes the export for the browser (see ModelManifest in src/onnx/source.ts)."""
+    manifest = {
+        "modelId": args.model,
+        "onnx": onnx_file,
+        "inputs": input_names,
+        "outputs": output_names,
+        "sampleText": args.text,
+        "sampleShapes": shapes,
+    }
+    path = out_dir / "manifest.json"
+    path.write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Manifest   {path} (loads {onnx_file})")
 
 
 def write_fixture(args, tokenizer, wrapper, enc, inputs) -> None:
@@ -187,7 +248,17 @@ def main() -> None:
     parser.add_argument("--with-qk", action="store_true", help="also export queries/keys for Neuron View")
     parser.add_argument("--quantize", action="store_true", help="also write a dynamic int8 quantized model")
     parser.add_argument("--text", default="The cat sat on the mat.", help="sample input for tracing/fixtures")
-    parser.add_argument("--out-dir", default="models", help="output directory (git-ignored)")
+    parser.add_argument(
+        "--out-dir",
+        default=str(Path(__file__).resolve().parent.parent / "public/models"),
+        help="output directory (git-ignored); the model is written to <out-dir>/<name>/",
+    )
+    parser.add_argument("--name", help="model folder name, default: last part of the model id")
+    parser.add_argument(
+        "--use-quantized",
+        action="store_true",
+        help="point manifest.json at model_quantized.onnx (smaller, but attention is less exact)",
+    )
     parser.add_argument("--opset", type=int, default=17)
     parser.add_argument("--fixture", action="store_true", help="write a JSON fixture of the sample input")
     parser.add_argument(

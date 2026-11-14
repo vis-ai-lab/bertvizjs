@@ -1,15 +1,17 @@
-import type { ModelOutput } from '../types';
+import type { ModelLoadInfo, ModelOutput } from '../types';
 
 export type RuntimeStatus =
-  | { kind: 'idle' }
+  | { kind: 'idle'; message: string }
   | { kind: 'loading'; message: string }
-  | { kind: 'ready' }
+  | { kind: 'ready'; message: string }
   | { kind: 'demo'; message: string }
   | { kind: 'error'; message: string };
 
 interface RuntimeOutputPanelProps {
   status: RuntimeStatus;
   output: ModelOutput | null;
+  /** Self-test result from the last model load, if a real model is loaded. */
+  loadInfo?: ModelLoadInfo | null;
 }
 
 const STATUS_STYLES: Record<RuntimeStatus['kind'], string> = {
@@ -20,14 +22,40 @@ const STATUS_STYLES: Record<RuntimeStatus['kind'], string> = {
   error: 'bg-rose-50 text-rose-800',
 };
 
-/** Shows ONNX runtime status and the tokenized input. */
-export function RuntimeOutputPanel({ status, output }: RuntimeOutputPanelProps) {
+const formatDims = (dims: number[]) => `[${dims.join(', ')}]`;
+
+/** Shows ONNX runtime status, the model self-test and the tokenized input. */
+export function RuntimeOutputPanel({ status, output, loadInfo }: RuntimeOutputPanelProps) {
   return (
     <section aria-label="Runtime output" className="space-y-3">
-      {'message' in status && (
-        <p role="status" className={`rounded-md px-3 py-2 text-sm ${STATUS_STYLES[status.kind]}`}>
-          {status.message}
-        </p>
+      <p role="status" className={`rounded-md px-3 py-2 text-sm ${STATUS_STYLES[status.kind]}`}>
+        {status.message}
+      </p>
+      {loadInfo && (
+        <details className="rounded-md border border-slate-200 px-3 py-2 text-sm">
+          <summary className="cursor-pointer text-slate-700">
+            Model check: {loadInfo.selfTest.tokens.length}-token self-test passed
+          </summary>
+          <dl
+            aria-label="Model check"
+            className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs"
+          >
+            <dt className="text-slate-500">Source</dt>
+            <dd className="font-mono break-all">{loadInfo.source.description}</dd>
+            <dt className="text-slate-500">Inputs</dt>
+            <dd className="font-mono">{loadInfo.inputNames.join(', ')}</dd>
+            {Object.entries(loadInfo.selfTest.shapes).map(([name, dims]) => (
+              <div key={name} className="contents">
+                <dt className="text-slate-500">{name}</dt>
+                <dd className="font-mono">{formatDims(dims)}</dd>
+              </div>
+            ))}
+            <dt className="text-slate-500">Timing</dt>
+            <dd>
+              load {Math.round(loadInfo.loadMs)} ms, self-test run {Math.round(loadInfo.runMs)} ms
+            </dd>
+          </dl>
+        </details>
       )}
       {output && (
         <ol aria-label="Tokens" className="flex flex-wrap gap-1.5">

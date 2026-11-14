@@ -60,6 +60,7 @@ vi.mock('./onnx/client', () => ({
           },
           inputNames: ['input_ids'],
           outputNames: ['attentions'],
+          backend: 'wasm',
           selfTest: { text: 'x', tokens: ['x'], shapes: { attentions: [1, 1, 1, 1, 1] } },
           loadMs: 1,
           runMs: 1,

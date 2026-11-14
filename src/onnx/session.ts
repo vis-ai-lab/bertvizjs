@@ -1,4 +1,5 @@
 import * as ort from 'onnxruntime-web';
+import type { ExecutionBackend } from '../types';
 
 /**
  * Output names produced by `scripts/export_onnx.py`. Keep in sync with
@@ -15,9 +16,30 @@ export const OUTPUT_NAMES = {
 // to keep dev and production behaviour identical.
 ort.env.wasm.numThreads = 1;
 
-export async function loadSession(url: string): Promise<ort.InferenceSession> {
-  return ort.InferenceSession.create(url, {
-    executionProviders: ['webgpu', 'wasm'],
+/** Downloads an ONNX file once so sessions on several backends can share it. */
+export async function fetchModelBytes(url: string): Promise<Uint8Array> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to fetch ${url}: ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/**
+ * Backends to try, fastest first. WebGPU is only listed when an adapter exists:
+ * ORT silently drops an unavailable provider, which would misreport the backend.
+ */
+export async function candidateBackends(): Promise<ExecutionBackend[]> {
+  const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+  const adapter = await gpu?.requestAdapter().catch(() => null);
+  return adapter ? ['webgpu', 'wasm'] : ['wasm'];
+}
+
+/** Creates a session on exactly one backend, so the caller knows which one runs. */
+export async function createSession(
+  model: Uint8Array,
+  backend: ExecutionBackend,
+): Promise<ort.InferenceSession> {
+  return ort.InferenceSession.create(model, {
+    executionProviders: [backend],
     graphOptimizationLevel: 'all',
   });
 }

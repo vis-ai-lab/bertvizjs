@@ -1,4 +1,4 @@
-import type { ModelLoadInfo, ModelOutput } from '../types';
+import type { ExecutionBackend, ModelLoadInfo, ModelOutput } from '../types';
 
 export type RuntimeStatus =
   | { kind: 'idle'; message: string }
@@ -24,6 +24,11 @@ const STATUS_STYLES: Record<RuntimeStatus['kind'], string> = {
 
 const formatDims = (dims: number[]) => `[${dims.join(', ')}]`;
 
+const BACKEND_LABELS: Record<ExecutionBackend, string> = {
+  webgpu: 'WebGPU',
+  wasm: 'WASM (CPU)',
+};
+
 /** Shows ONNX runtime status, the model self-test and the tokenized input. */
 export function RuntimeOutputPanel({ status, output, loadInfo }: RuntimeOutputPanelProps) {
   return (
@@ -42,6 +47,15 @@ export function RuntimeOutputPanel({ status, output, loadInfo }: RuntimeOutputPa
           >
             <dt className="text-slate-500">Source</dt>
             <dd className="font-mono break-all">{loadInfo.source.description}</dd>
+            <dt className="text-slate-500">Backend</dt>
+            <dd>
+              {BACKEND_LABELS[loadInfo.backend]}
+              {loadInfo.fallbackReason && (
+                <span className="block text-amber-700">
+                  Fell back after: {loadInfo.fallbackReason}
+                </span>
+              )}
+            </dd>
             <dt className="text-slate-500">Inputs</dt>
             <dd className="font-mono">{loadInfo.inputNames.join(', ')}</dd>
             {Object.entries(loadInfo.selfTest.shapes).map(([name, dims]) => (

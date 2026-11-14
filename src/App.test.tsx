@@ -22,7 +22,7 @@ describe('App', () => {
     render(<App />);
 
     expect(screen.getByRole('status')).toHaveTextContent(/synthetic sample data/);
-    expect(screen.getByRole('img', { name: 'Layer 0 head 0' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Layer 0 head 0' })).toBeInTheDocument();
   });
 
   it('reports a local ONNX export when one is served', async () => {

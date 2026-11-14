@@ -27,7 +27,9 @@ vi.mock('./tokenizer', () => ({
 vi.mock('./session', () => ({
   OUTPUT_NAMES: { attentions: 'attentions', queries: 'queries', keys: 'keys' },
   int64Tensor: (values: number[]) => values,
-  loadSession: async () => ({
+  fetchModelBytes: async () => new Uint8Array(),
+  candidateBackends: async () => ['wasm'],
+  createSession: async () => ({
     id: ++gate.created,
     async release(this: { id: number }) {
       gate.released.push(this.id);

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { getAttentionShape, headColor, isSameHead, tokenY, withAlpha } from './attention';
+import {
+  getAttentionShape,
+  headColor,
+  isSameHead,
+  tokenY,
+  withAlpha,
+  clampHead,
+  strokeWidthFor,
+} from './attention';
 
 describe('getAttentionShape', () => {
   it('returns layer, head and sequence sizes', () => {
@@ -48,5 +56,21 @@ describe('withAlpha', () => {
     expect(withAlpha('#1f77b4', 0.5)).toBe('#1f77b480');
     expect(withAlpha('#1f77b4', 2)).toBe('#1f77b4ff');
     expect(withAlpha('#1f77b4', -1)).toBe('#1f77b400');
+  });
+});
+
+describe('strokeWidthFor', () => {
+  it('scales from 0.5 to 4 px and clamps', () => {
+    expect(strokeWidthFor(0)).toBe(0.5);
+    expect(strokeWidthFor(1)).toBe(4);
+    expect(strokeWidthFor(5)).toBe(4);
+  });
+});
+
+describe('clampHead', () => {
+  it('keeps a selection inside the model', () => {
+    const shape = { numLayers: 2, numHeads: 4, sequenceLength: 3 };
+    expect(clampHead({ layer: 11, head: 11 }, shape)).toEqual({ layer: 1, head: 3 });
+    expect(clampHead({ layer: -1, head: 2 }, shape)).toEqual({ layer: 0, head: 2 });
   });
 });

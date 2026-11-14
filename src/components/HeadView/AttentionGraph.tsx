@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import type { TokenFocus } from '../../types';
 import { tokenY, withAlpha } from '../shared/attention';
-import { formatWeight, getLinks, linksFor, strokeWidthFor, weightToward } from './headViewUtils';
+import { strokeWidthFor } from '../shared/attention';
+import { formatWeight, getLinks, linksFor, weightToward } from './headViewUtils';
 import type { AttentionLink, HeadAttentionInput, TokenSide } from './types';
 
 interface AttentionGraphProps extends HeadAttentionInput {

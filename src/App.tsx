@@ -3,6 +3,7 @@ import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { HeadView } from './components/HeadView';
 import { ModelView } from './components/ModelView';
+import { NeuronView } from './components/NeuronView';
 import { PromptInput } from './components/PromptInput';
 import { RuntimeOutputPanel, type RuntimeStatus } from './components/RuntimeOutputPanel';
 import { ViewTabs } from './components/ViewTabs';
@@ -16,7 +17,6 @@ import {
   resolveModelSource,
 } from './onnx';
 import type { HeadRef, ModelLoadInfo, ModelOutput, ModelSource, VisualizationView } from './types';
-import { NeuronView } from './visualizations';
 
 const DEMO_MESSAGE =
   'No exported ONNX model is configured yet. Showing synthetic sample data for “the cat sat on the mat”.';
@@ -231,7 +231,11 @@ export default function App() {
                   onSelectHead={(layer, head) => setSelectedHead({ layer, head })}
                 />
               ) : (
-                <NeuronView output={output} />
+                <NeuronView
+                  output={output}
+                  selectedHead={selectedHead}
+                  onSelectHead={(layer, head) => setSelectedHead({ layer, head })}
+                />
               )}
             </div>
           </section>

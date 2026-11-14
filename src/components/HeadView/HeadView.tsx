@@ -5,10 +5,10 @@
  */
 import { useMemo, useState } from 'react';
 import type { AttentionData, HeadRef, TokenFocus } from '../../types';
-import { getAttentionShape, headColor, isSameHead } from '../shared/attention';
+import { clampHead, getAttentionShape, headColor } from '../shared/attention';
+import { HeadSelector } from '../shared/HeadSelector';
+import { useSyncedHead } from '../shared/useSyncedHead';
 import { AttentionGraph } from './AttentionGraph';
-import { HeadViewControls } from './HeadViewControls';
-import { clampHead } from './headViewUtils';
 import type { AttentionLink, HeadViewHover, LinkRef } from './types';
 import { WeightReadout } from './WeightReadout';
 
@@ -32,20 +32,11 @@ export function HeadView({ data, selectedHead, initialHead, onSelectHead }: Head
   const { tokens, attention } = data;
   const shape = useMemo(() => getAttentionShape(attention, tokens.length), [attention, tokens]);
 
-  const [ownHead, setOwnHead] = useState<HeadRef>(
-    () => selectedHead ?? initialHead ?? { layer: 0, head: 0 },
-  );
+  const [requestedHead, setOwnHead] = useSyncedHead(selectedHead, initialHead);
   const [hoveredToken, setHoveredToken] = useState<TokenFocus | null>(null);
   const [pinnedToken, setPinnedToken] = useState<TokenFocus | null>(null);
   // Only the endpoints: the weight is re-read from `weights`, so live updates never show a stale value.
   const [hoveredLink, setHoveredLink] = useState<LinkRef | null>(null);
-
-  // Follow the parent's selection, and remember it once the parent clears it.
-  const [lastSynced, setLastSynced] = useState(selectedHead);
-  if (selectedHead !== lastSynced) {
-    setLastSynced(selectedHead);
-    if (selectedHead && !isSameHead(selectedHead, ownHead)) setOwnHead(selectedHead);
-  }
 
   if ('error' in shape) {
     return (
@@ -55,7 +46,7 @@ export function HeadView({ data, selectedHead, initialHead, onSelectHead }: Head
     );
   }
 
-  const selection = clampHead(selectedHead ?? ownHead, shape);
+  const selection = clampHead(requestedHead, shape);
   const weights = attention[selection.layer]?.[selection.head] ?? [];
   const color = headColor(selection.head);
 
@@ -93,7 +84,7 @@ export function HeadView({ data, selectedHead, initialHead, onSelectHead }: Head
         </p>
       </div>
 
-      <HeadViewControls
+      <HeadSelector
         numLayers={shape.numLayers}
         numHeads={shape.numHeads}
         selection={selection}

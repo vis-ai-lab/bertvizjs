@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  clampHead,
-  getLinks,
-  linksFor,
-  strokeWidthFor,
-  strongestLinks,
-  weightToward,
-} from './headViewUtils';
+import { getLinks, linksFor, strongestLinks, weightToward } from './headViewUtils';
 
 const weights = [
   [0.7, 0.3, 0],
@@ -54,21 +47,5 @@ describe('strongestLinks', () => {
       { query: 1, key: 1, weight: 0.5 },
       { query: 1, key: 2, weight: 0.3 },
     ]);
-  });
-});
-
-describe('strokeWidthFor', () => {
-  it('scales from 0.5 to 4 px and clamps', () => {
-    expect(strokeWidthFor(0)).toBe(0.5);
-    expect(strokeWidthFor(1)).toBe(4);
-    expect(strokeWidthFor(5)).toBe(4);
-  });
-});
-
-describe('clampHead', () => {
-  it('keeps a selection inside the model', () => {
-    const shape = { numLayers: 2, numHeads: 4, sequenceLength: 3 };
-    expect(clampHead({ layer: 11, head: 11 }, shape)).toEqual({ layer: 1, head: 3 });
-    expect(clampHead({ layer: -1, head: 2 }, shape)).toEqual({ layer: 0, head: 2 });
   });
 });

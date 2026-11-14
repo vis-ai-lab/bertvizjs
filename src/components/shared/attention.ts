@@ -48,3 +48,12 @@ export function withAlpha(hex: string, alpha: number): string {
     .padStart(2, '0');
   return `${hex}${a}`;
 }
+
+/** Line width grows with weight: 0.5px at 0 up to 4px at 1. */
+export const strokeWidthFor = (weight: number) => 0.5 + 3.5 * Math.min(Math.max(weight, 0), 1);
+
+/** Clamps a requested head into `shape`, e.g. a BERT selection shown on a smaller model. */
+export function clampHead(ref: HeadRef, shape: AttentionShape): HeadRef {
+  const clamp = (v: number, n: number) => Math.min(Math.max(Math.trunc(v), 0), n - 1);
+  return { layer: clamp(ref.layer, shape.numLayers), head: clamp(ref.head, shape.numHeads) };
+}

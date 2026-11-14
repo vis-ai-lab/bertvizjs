@@ -1,21 +1,16 @@
 import { useId } from 'react';
 import type { HeadRef } from '../../types';
-import { headColor, range } from '../shared/attention';
+import { headColor, range } from './attention';
 
-interface HeadViewControlsProps {
+interface HeadSelectorProps {
   numLayers: number;
   numHeads: number;
   selection: HeadRef;
   onChange: (selection: HeadRef) => void;
 }
 
-/** Layer dropdown and one colour-coded button per head. */
-export function HeadViewControls({
-  numLayers,
-  numHeads,
-  selection,
-  onChange,
-}: HeadViewControlsProps) {
+/** Layer dropdown and one colour-coded button per head, shared by Head View and Neuron View. */
+export function HeadSelector({ numLayers, numHeads, selection, onChange }: HeadSelectorProps) {
   const layerId = useId();
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">

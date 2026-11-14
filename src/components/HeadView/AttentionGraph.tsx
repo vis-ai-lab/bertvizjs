@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import type { TokenFocus } from '../../types';
-import { tokenY, withAlpha } from '../shared/attention';
-import { strokeWidthFor } from '../shared/attention';
+import { strokeWidthFor, tokenY, withAlpha, type SegmentMask } from '../shared/attention';
 import { formatWeight, getLinks, linksFor, weightToward } from './headViewUtils';
 import type { AttentionLink, HeadAttentionInput, TokenSide } from './types';
 
@@ -14,6 +13,10 @@ interface AttentionGraphProps extends HeadAttentionInput {
   onHoverToken: (token: TokenFocus | null) => void;
   onTogglePin: (token: TokenFocus) => void;
   onHoverLink: (link: AttentionLink | null) => void;
+  /** Sentence-pair filter: hides other lines and dims tokens outside its segments. */
+  mask: SegmentMask | null;
+  /** Draws a divider above the first sentence-B token. */
+  sentenceBStart?: number;
 }
 
 const ROW_HEIGHT = 24;
@@ -39,11 +42,16 @@ export function AttentionGraph({
   onHoverToken,
   onTogglePin,
   onHoverLink,
+  mask,
+  sentenceBStart,
 }: AttentionGraphProps) {
   const n = tokens.length;
   const height = n * ROW_HEIGHT;
   const allLinks = useMemo(() => getLinks(weights), [weights]);
-  const links = useMemo(() => linksFor(allLinks, focus), [allLinks, focus]);
+  const links = useMemo(
+    () => linksFor(allLinks, focus).filter((l) => !mask || mask.allows(l.query, l.key)),
+    [allLinks, focus, mask],
+  );
   const x1 = INSET;
   const x2 = LINE_WIDTH - INSET;
 
@@ -57,11 +65,16 @@ export function AttentionGraph({
         const active = focus?.side === side && focus.index === i;
         const isPinned = pinned?.side === side && pinned.index === i;
         const weight = weightToward(weights, focus, side, i);
+        const dimmed = mask && !(side === 'query' ? mask.source(i) : mask.target(i));
         const linked =
           (hoveredLink?.query === i && side === 'query') ||
           (hoveredLink?.key === i && side === 'key');
         return (
-          <li key={i} style={{ height: ROW_HEIGHT }}>
+          <li
+            key={i}
+            style={{ height: ROW_HEIGHT }}
+            className={i === sentenceBStart ? 'border-t border-dashed border-slate-400' : undefined}
+          >
             <button
               type="button"
               aria-pressed={isPinned}
@@ -77,7 +90,7 @@ export function AttentionGraph({
                 active || linked
                   ? 'bg-slate-800 text-white'
                   : 'text-slate-800 hover:bg-slate-100 focus-visible:bg-slate-100'
-              } ${isPinned ? 'ring-2 ring-indigo-500' : ''} focus-visible:outline-none`}
+              } ${isPinned ? 'ring-2 ring-indigo-500' : ''} ${dimmed ? 'opacity-40' : ''} focus-visible:outline-none`}
               style={
                 weight === undefined || active || linked
                   ? undefined

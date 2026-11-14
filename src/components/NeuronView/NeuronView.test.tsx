@@ -118,6 +118,24 @@ describe('NeuronView', () => {
     expect(screen.getByRole('heading', { name: 'Layer 2 · Head 3' })).toBeInTheDocument();
   });
 
+  it('applies the sentence-pair filter to queries, keys and lines', async () => {
+    const user = userEvent.setup();
+    // tokens: [CLS] the | cat [SEP] — treat "cat" (index 2) as the start of sentence B.
+    const output = makeOutput();
+    output.attention.sentenceBStart = 2;
+    render(<NeuronView output={output} filter="ba" />);
+
+    // B → A: only sentence-B tokens can be queries, only sentence-A tokens are keys.
+    expect(queryToken('the')).toBeDisabled();
+    await user.click(queryToken('cat'));
+    expect(strips(/^q × k for/).map((el) => el.getAttribute('aria-label'))).toEqual([
+      'q × k for [CLS]',
+      'q × k for the',
+    ]);
+    expect(screen.getAllByTestId('neuron-link')).toHaveLength(2);
+    expect(readout()).toHaveTextContent(/^“cat” attends most to “(\[CLS\]|the)”/);
+  });
+
   it('explains when the output has no query/key vectors', () => {
     render(<NeuronView output={{ ...makeOutput(), neuron: undefined }} />);
     expect(screen.getByRole('alert')).toHaveTextContent('has no query/key vectors');

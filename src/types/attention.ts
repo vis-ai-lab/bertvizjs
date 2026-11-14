@@ -61,4 +61,10 @@ export interface TokenFocus {
   side: TokenSide;
 }
 
+/**
+ * BertViz's attention filter for sentence pairs: which query (source) → key
+ * (target) segments to show. `ab` is sentence A attending to sentence B.
+ */
+export type AttentionFilter = 'all' | 'aa' | 'bb' | 'ab' | 'ba';
+
 export type VisualizationView = 'model' | 'head' | 'neuron';

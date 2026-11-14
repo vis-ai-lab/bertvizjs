@@ -4,8 +4,8 @@
  * https://github.com/jessevig/bertviz).
  */
 import { useMemo, useState } from 'react';
-import type { HeadRef, ModelOutput } from '../../types';
-import { clampHead, headColor, withAlpha } from '../shared/attention';
+import type { AttentionFilter, HeadRef, ModelOutput } from '../../types';
+import { clampHead, headColor, segmentMask, withAlpha } from '../shared/attention';
 import { HeadSelector } from '../shared/HeadSelector';
 import { useSyncedHead } from '../shared/useSyncedHead';
 import { NeuronLegend } from './NeuronLegend';
@@ -32,6 +32,8 @@ export interface NeuronViewProps {
   initialHead?: HeadRef;
   /** Called when the user picks a layer or head in this view. */
   onSelectHead?: (layer: number, head: number) => void;
+  /** Sentence-pair filter (BertViz's "Attention" menu); ignored for a single sentence. */
+  filter?: AttentionFilter;
 }
 
 const ROW_HEIGHT = 24;
@@ -39,8 +41,16 @@ const STRIP_HEIGHT = 16;
 const LABEL_WIDTH = 80;
 const LINES_WIDTH = 48;
 
-export function NeuronView({ output, selectedHead, initialHead, onSelectHead }: NeuronViewProps) {
+export function NeuronView({
+  output,
+  selectedHead,
+  initialHead,
+  onSelectHead,
+  filter = 'all',
+}: NeuronViewProps) {
   const shape = useMemo(() => getNeuronShape(output), [output]);
+  const { sentenceBStart } = output.attention;
+  const mask = useMemo(() => segmentMask(filter, sentenceBStart), [filter, sentenceBStart]);
   const [requestedHead, setOwnHead] = useSyncedHead(selectedHead, initialHead);
   const [hoveredQuery, setHoveredQuery] = useState<number | null>(null);
   const [pinnedQuery, setPinnedQuery] = useState<number | null>(null);
@@ -55,10 +65,10 @@ export function NeuronView({ output, selectedHead, initialHead, onSelectHead }: 
   const productColor = useMemo(() => divergingColor(scales.productMax), [scales.productMax]);
   const mismatch = useMemo(() => softmaxMismatch(data), [data]);
 
-  // Indices from a previous, longer input may be out of range.
   const n = data.tokens.length;
-  const inRange = (i: number | null) => (i !== null && i < n ? i : null);
-  const query = inRange(hoveredQuery) ?? inRange(pinnedQuery);
+  // Indices may be out of range for a shorter input, or outside the filter's source sentence.
+  const pick = (i: number | null) => (i !== null && i < n && (!mask || mask.source(i)) ? i : null);
+  const query = pick(hoveredQuery) ?? pick(pinnedQuery);
   const inspection = useMemo(
     () => (query === null ? null : inspectQuery(data, query)),
     [data, query],
@@ -192,7 +202,9 @@ export function NeuronView({ output, selectedHead, initialHead, onSelectHead }: 
             <div style={{ gridColumn: 3, gridRow: `2 / span ${n}` }}>
               <NeuronLines
                 query={query}
-                contributions={inspection?.contributions ?? []}
+                contributions={(inspection?.contributions ?? []).filter(
+                  (c) => !mask || mask.target(c.key),
+                )}
                 tokenCount={n}
                 rowHeight={ROW_HEIGHT}
                 width={LINES_WIDTH}
@@ -201,19 +213,22 @@ export function NeuronView({ output, selectedHead, initialHead, onSelectHead }: 
             </div>
 
             {data.tokens.map((token, i) => {
-              const c = inspection?.contributions[i];
+              const isSource = !mask || mask.source(i);
+              const isTarget = !mask || mask.target(i);
+              const c = isTarget ? inspection?.contributions[i] : undefined;
               const row = i + 2;
               const active = query === i;
+              // Dashed divider above the first sentence-B token.
+              const cell = `${cellClass}${i === sentenceBStart ? ' border-t border-dashed border-slate-400' : ''}`;
+              const dim = (on: boolean) => (on ? '' : ' opacity-40');
               return (
                 <div key={i} className="contents">
-                  <div
-                    className={`${cellClass} justify-end`}
-                    style={{ gridColumn: 1, gridRow: row }}
-                  >
+                  <div className={`${cell} justify-end`} style={{ gridColumn: 1, gridRow: row }}>
                     <button
                       type="button"
                       aria-pressed={pinnedQuery === i}
                       aria-label={`Query token ${token}`}
+                      disabled={!isSource}
                       onMouseEnter={() => setHoveredQuery(i)}
                       onMouseLeave={() => setHoveredQuery(null)}
                       onFocus={() => setHoveredQuery(i)}
@@ -223,40 +238,46 @@ export function NeuronView({ output, selectedHead, initialHead, onSelectHead }: 
                         active
                           ? 'bg-slate-800 text-white'
                           : 'text-slate-800 hover:bg-slate-100 focus-visible:bg-slate-100'
-                      } ${pinnedQuery === i ? 'ring-2 ring-indigo-500' : ''}`}
+                      } ${pinnedQuery === i ? 'ring-2 ring-indigo-500' : ''}${dim(isSource)}`}
                     >
                       {token}
                     </button>
                   </div>
-                  <div className={cellClass} style={{ gridColumn: 2, gridRow: row }}>
+                  <div
+                    className={`${cell}${dim(isSource)}`}
+                    style={{ gridColumn: 2, gridRow: row }}
+                  >
                     {strip('query', i, data.queries[i] ?? [], `Query vector of ${token}`)}
                   </div>
                   <div
-                    className={`${cellClass} truncate font-mono text-sm`}
+                    className={`${cell} truncate font-mono text-sm${dim(isTarget)}`}
                     style={{ gridColumn: 4, gridRow: row }}
                   >
                     {token}
                   </div>
-                  <div className={cellClass} style={{ gridColumn: 5, gridRow: row }}>
+                  <div
+                    className={`${cell}${dim(isTarget)}`}
+                    style={{ gridColumn: 5, gridRow: row }}
+                  >
                     {strip('key', i, data.keys[i] ?? [], `Key vector of ${token}`)}
                   </div>
-                  <div className={cellClass} style={{ gridColumn: 6, gridRow: row }}>
+                  <div className={cell} style={{ gridColumn: 6, gridRow: row }}>
                     {c && strip('product', i, c.product, `q × k for ${token}`)}
                   </div>
                   <div
-                    className={`${cellClass} justify-end font-mono text-xs tabular-nums`}
+                    className={`${cell} justify-end font-mono text-xs tabular-nums`}
                     style={{ gridColumn: 7, gridRow: row }}
                   >
                     {c?.dot.toFixed(2)}
                   </div>
                   <div
-                    className={`${cellClass} justify-end font-mono text-xs tabular-nums`}
+                    className={`${cell} justify-end font-mono text-xs tabular-nums`}
                     style={{ gridColumn: 8, gridRow: row }}
                   >
                     {c?.score.toFixed(2)}
                   </div>
                   <div
-                    className={`${cellClass} relative justify-end font-mono text-xs tabular-nums`}
+                    className={`${cell} relative justify-end font-mono text-xs tabular-nums`}
                     style={{ gridColumn: 9, gridRow: row }}
                   >
                     {c && (
@@ -279,7 +300,7 @@ export function NeuronView({ output, selectedHead, initialHead, onSelectHead }: 
           </div>
         </div>
 
-        <NeuronReadout data={data} inspection={inspection} hover={validHover} />
+        <NeuronReadout data={data} inspection={inspection} hover={validHover} mask={mask} />
         <p
           className={`text-xs ${mismatch <= SOFTMAX_TOLERANCE ? 'text-slate-500' : 'text-amber-700'}`}
         >

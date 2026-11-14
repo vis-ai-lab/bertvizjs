@@ -10,6 +10,8 @@ const fake = vi.hoisted(() => ({
   failNext: false,
   release: () => {},
   runs: [] as string[],
+  /** Sentence B passed to each `run` (`null` for a single sentence). */
+  pairs: [] as (string | null)[],
   /** Model the fake worker holds, set by `load` like the real worker. */
   loaded: null as string | null,
 }));
@@ -29,8 +31,9 @@ vi.mock('./onnx/client', () => ({
         runMs: 1,
       };
     });
-    run = vi.fn(async (text: string): Promise<ModelOutput> => {
+    run = vi.fn(async (text: string, textB?: string): Promise<ModelOutput> => {
       fake.runs.push(text);
+      fake.pairs.push(textB ?? null);
       const fail = fake.failNext;
       fake.failNext = false;
       if (fake.holdNext) {
@@ -38,12 +41,18 @@ vi.mock('./onnx/client', () => ({
         await new Promise<void>((resolve) => (fake.release = resolve));
       }
       if (fail) throw new Error(`inference failed for ${text}`);
-      const tokens = ['[CLS]', ...text.split(' '), '[SEP]'];
+      // Like the real tokenizer: [CLS] A [SEP] (B [SEP]), with B's start recorded.
+      const tokensA = ['[CLS]', ...text.split(' '), '[SEP]'];
+      const tokens = textB ? [...tokensA, ...textB.split(' '), '[SEP]'] : tokensA;
       const n = tokens.length;
       const row = Array<number>(n).fill(1 / n);
       return {
         modelId: fake.loaded ?? '',
-        attention: { tokens, attention: [[Array.from({ length: n }, () => row)]] },
+        attention: {
+          tokens,
+          attention: [[Array.from({ length: n }, () => row)]],
+          ...(textB && { sentenceBStart: tokensA.length }),
+        },
       };
     });
     dispose = vi.fn();
@@ -51,7 +60,7 @@ vi.mock('./onnx/client', () => ({
 }));
 
 beforeEach(() => {
-  Object.assign(fake, { holdNext: false, failNext: false, runs: [], loaded: null });
+  Object.assign(fake, { holdNext: false, failNext: false, runs: [], pairs: [], loaded: null });
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => Response.json({ onnx: 'model.onnx', outputs: ['attentions'] })),
@@ -151,5 +160,30 @@ describe('App live run queue', () => {
 
     await user.click(screen.getByRole('button', { name: 'Visualize' }));
     await waitFor(() => expect(tokens()).toHaveTextContent('second'));
+  });
+
+  it('runs a sentence pair and filters it with the Attention menu', async () => {
+    const { user, setText } = await setup();
+    await setText('the cat');
+    await user.type(screen.getByLabelText(/Sentence B/), 'a dog');
+    expect(screen.queryByLabelText('Attention')).not.toBeInTheDocument(); // single-sentence demo
+
+    await user.click(screen.getByRole('button', { name: 'Visualize' }));
+    await waitFor(() => expect(tokens()).toHaveTextContent('dog'));
+    expect(fake.runs.at(-1)).toBe('the cat');
+    expect(fake.pairs.at(-1)).toBe('a dog');
+
+    // [CLS] the cat [SEP] | a dog [SEP]: 7 tokens, sentence B starts at 4.
+    await user.click(screen.getByRole('tab', { name: 'Head View' }));
+    expect(screen.getAllByTestId('attention-link')).toHaveLength(49);
+    await user.selectOptions(screen.getByLabelText('Attention'), 'ab');
+    expect(screen.getAllByTestId('attention-link')).toHaveLength(4 * 3);
+
+    // Clearing sentence B goes back to a single sentence, without the menu.
+    await user.clear(screen.getByLabelText(/Sentence B/));
+    await waitFor(() => expect(tokens()).not.toHaveTextContent('dog'));
+    expect(fake.pairs.at(-1)).toBeNull();
+    expect(screen.queryByLabelText('Attention')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('attention-link')).toHaveLength(16);
   });
 });

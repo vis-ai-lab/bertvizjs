@@ -199,8 +199,11 @@ number against PyTorch.
 - **Memory**: fp32 BERT needs roughly 0.5–1 GB in the tab. Fine on desktop; phones may struggle.
 - **Sequence length**: BERT's limit is 512 tokens. The app doesn't truncate, and the views are
   only readable for short sentences anyway.
-- **Sentence pairs**: `token_type_ids` is always all zeros. Sentence-pair input
-  (`sentenceBStart`) isn't wired through the tokenizer yet.
+- **Sentence pairs**: the optional "Sentence B" field encodes `[CLS] A [SEP] B [SEP]` with
+  `token_type_ids` 1 for sentence B (DistilBERT has no such input). The "Attention" menu filters
+  all three views to A→A, B→B, A→B or B→A like BertViz, hiding lines without renormalising.
+  Checked against Hugging Face: every value Neuron View shows for "The cat sat on the mat" /
+  "The cat lay on the rug" matches within display rounding.
 - **transformers v5 warnings during export** (`UNEXPECTED cls.*` keys, TorchScript exporter
   deprecation) are expected. The `cls.*` weights belong to the pre-training heads, which
   `AutoModel` doesn't use.
@@ -210,4 +213,3 @@ number against PyTorch.
 1. Host an export on the Hub and set `onnxUrl` so the deployed site uses real BERT. Consider an
    fp16 export to halve the download without int8's attention error.
 2. Compare browser attention numerically with a `--fixture` export in an opt-in end-to-end test.
-3. Add sentence-pair input so Head View can show `sentenceBStart`.

@@ -97,20 +97,21 @@ function attentionProblem(outputs: InferenceSession.OnnxValueMapType): string | 
 }
 
 /** Runs `text` through `target`, which callers capture before awaiting. */
-async function infer(target: LoadedModel, text: string) {
+async function infer(target: LoadedModel, text: string, textB?: string) {
   const { tokenizer, session } = target;
-  const encoding = encode(tokenizer, text);
+  const encoding = encode(tokenizer, text, textB);
 
   const feeds: Record<string, Tensor> = {
     input_ids: int64Tensor(encoding.ids),
     attention_mask: int64Tensor(encoding.attentionMask),
   };
   if (session.inputNames.includes('token_type_ids')) {
-    feeds.token_type_ids = int64Tensor(encoding.ids.map(() => 0));
+    // Segment ids from the tokenizer: 1 for sentence B. DistilBERT has no such input.
+    feeds.token_type_ids = int64Tensor(encoding.tokenTypeIds);
   }
 
   const outputs = await session.run(feeds);
-  return { tokens: encoding.tokens, outputs };
+  return { tokens: encoding.tokens, sentenceBStart: encoding.sentenceBStart, outputs };
 }
 
 function dimsOf(outputs: InferenceSession.OnnxValueMapType): Record<string, number[]> {
@@ -123,11 +124,11 @@ function formatDims(shapes: Record<string, number[]>): string {
     .join(', ');
 }
 
-async function run(text: string): Promise<ModelOutput> {
+async function run(text: string, textB?: string): Promise<ModelOutput> {
   // Capture the model now: `model` may change while inference is awaited.
   const current = model;
   if (!current) throw new Error('No model loaded');
-  const { tokens, outputs } = await infer(current, text);
+  const { tokens, sentenceBStart, outputs } = await infer(current, text, textB);
   console.info(`[bertvizjs] ${tokens.length} tokens -> ${formatDims(dimsOf(outputs))}`);
   const problem = attentionProblem(outputs);
   if (problem) throw new Error(`Invalid attention from ${current.backend}: ${problem}`);
@@ -139,6 +140,7 @@ async function run(text: string): Promise<ModelOutput> {
     attention: {
       tokens,
       attention: unstackAttention(attn.data as Float32Array, attn.dims),
+      ...(sentenceBStart !== undefined && { sentenceBStart }),
     },
   };
 
@@ -162,7 +164,7 @@ async function handle(msg: WorkerRequest): Promise<void> {
     if (msg.type === 'load') {
       reply({ type: 'loaded', requestId: msg.requestId, info: await load(msg.modelId) });
     } else {
-      reply({ type: 'result', requestId: msg.requestId, output: await run(msg.text) });
+      reply({ type: 'result', requestId: msg.requestId, output: await run(msg.text, msg.textB) });
     }
   } catch (err) {
     reply({

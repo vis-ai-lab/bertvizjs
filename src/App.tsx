@@ -8,6 +8,7 @@ import { PromptInput } from './components/PromptInput';
 import { RuntimeOutputPanel, type RuntimeStatus } from './components/RuntimeOutputPanel';
 import { ViewTabs } from './components/ViewTabs';
 import { panelId, tabId } from './components/viewTabsConfig';
+import { ATTENTION_FILTERS } from './components/shared/attention';
 import { sampleOutput } from './fixtures';
 import {
   DEFAULT_MODEL_ID,
@@ -16,7 +17,14 @@ import {
   MODELS,
   resolveModelSource,
 } from './onnx';
-import type { HeadRef, ModelLoadInfo, ModelOutput, ModelSource, VisualizationView } from './types';
+import type {
+  AttentionFilter,
+  HeadRef,
+  ModelLoadInfo,
+  ModelOutput,
+  ModelSource,
+  VisualizationView,
+} from './types';
 
 const DEMO_MESSAGE =
   'No exported ONNX model is configured yet. Showing synthetic sample data for “the cat sat on the mat”.';
@@ -24,8 +32,14 @@ const DEMO_MESSAGE =
 /** Pause after the last keystroke before re-running a loaded model. */
 const LIVE_DELAY_MS = 350;
 
+/** One run request (sentence A plus optional sentence B) as a comparable string key. */
+const inputKey = (text: string, textB: string) => JSON.stringify([text, textB.trim()]);
+const parseInputKey = (key: string) => JSON.parse(key) as [string, string];
+
 export default function App() {
   const [prompt, setPrompt] = useState('The cat sat on the mat.');
+  const [promptB, setPromptB] = useState('');
+  const [filter, setFilter] = useState<AttentionFilter>('all');
   const [modelId, setModelId] = useState(DEFAULT_MODEL_ID);
   const [view, setView] = useState<VisualizationView>('model');
   const [output, setOutput] = useState<ModelOutput | null>(sampleOutput);
@@ -49,8 +63,9 @@ export default function App() {
   // Latest input wins: one run loop per model keeps running the newest requested
   // text until a result matches it; older results and errors are discarded.
   const runningForRef = useRef<number | null>(null); // requestRef value of the active loop
+  // Both hold `inputKey`s, so a pair counts as one request.
   const wantedTextRef = useRef<string | null>(null);
-  const shownTextRef = useRef<string | null>(null); // text whose result is on screen
+  const shownTextRef = useRef<string | null>(null); // input whose result is on screen
   // Bumped on every model change; runs started before it must not touch the UI.
   const requestRef = useRef(0);
   useEffect(() => () => clientRef.current?.dispose(), []);
@@ -102,7 +117,7 @@ export default function App() {
     return entry.ready;
   };
 
-  /** Runs `text`; `live` runs come from typing and skip the busy status and repeats. */
+  /** Runs an `inputKey`; `live` runs come from typing and skip the busy status and repeats. */
   const handleRun = useCallback(
     async (text: string, live = false) => {
       const config = getModelConfig(modelId);
@@ -137,7 +152,8 @@ export default function App() {
           if (!live) setStatus({ kind: 'loading', message: 'Running model…' });
           let result: ModelOutput;
           try {
-            result = await client.run(next);
+            const [a, b] = parseInputKey(next);
+            result = await (b ? client.run(a, b) : client.run(a));
           } catch (err) {
             if (outdated()) return;
             if (wantedTextRef.current !== next) continue; // a correction is waiting; run it
@@ -176,9 +192,13 @@ export default function App() {
   // Once a model is loaded, re-run it as the user types.
   useEffect(() => {
     if (!source || loadedModelId !== modelId || !prompt.trim()) return;
-    const timer = setTimeout(() => void handleRun(prompt, true), LIVE_DELAY_MS);
+    const timer = setTimeout(() => void handleRun(inputKey(prompt, promptB), true), LIVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [prompt, source, loadedModelId, modelId, handleRun]);
+  }, [prompt, promptB, source, loadedModelId, modelId, handleRun]);
+
+  // The filter only applies to sentence pairs; a single sentence always shows all attention.
+  const isPair = output?.attention.sentenceBStart !== undefined;
+  const activeFilter: AttentionFilter = isPair ? filter : 'all';
 
   return (
     <div className="min-h-screen">
@@ -196,7 +216,9 @@ export default function App() {
             <PromptInput
               value={prompt}
               onChange={setPrompt}
-              onSubmit={() => void handleRun(prompt)}
+              valueB={promptB}
+              onChangeB={setPromptB}
+              onSubmit={() => void handleRun(inputKey(prompt, promptB))}
               busy={status.kind === 'loading'}
             />
             <RuntimeOutputPanel
@@ -208,6 +230,25 @@ export default function App() {
 
           <section className="rounded-lg border border-slate-200 bg-white">
             <ViewTabs active={view} onChange={setView} />
+            {isPair && (
+              <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-2 text-sm">
+                <label htmlFor="attention-filter" className="font-medium text-slate-700">
+                  Attention
+                </label>
+                <select
+                  id="attention-filter"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value as AttentionFilter)}
+                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm"
+                >
+                  {ATTENTION_FILTERS.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div
               id={panelId(view)}
               role="tabpanel"
@@ -223,18 +264,21 @@ export default function App() {
                   selectedHead={selectedHead}
                   onSelectHead={(layer, head) => setSelectedHead({ layer, head })}
                   onClearSelection={() => setSelectedHead(null)}
+                  filter={activeFilter}
                 />
               ) : view === 'head' ? (
                 <HeadView
                   data={output.attention}
                   selectedHead={selectedHead}
                   onSelectHead={(layer, head) => setSelectedHead({ layer, head })}
+                  filter={activeFilter}
                 />
               ) : (
                 <NeuronView
                   output={output}
                   selectedHead={selectedHead}
                   onSelectHead={(layer, head) => setSelectedHead({ layer, head })}
+                  filter={activeFilter}
                 />
               )}
             </div>

@@ -4,8 +4,8 @@
  * https://github.com/jessevig/bertviz).
  */
 import { useMemo, useState } from 'react';
-import type { AttentionData, HeadRef, TokenFocus } from '../../types';
-import { clampHead, getAttentionShape, headColor } from '../shared/attention';
+import type { AttentionData, AttentionFilter, HeadRef, TokenFocus } from '../../types';
+import { clampHead, getAttentionShape, headColor, segmentMask } from '../shared/attention';
 import { HeadSelector } from '../shared/HeadSelector';
 import { useSyncedHead } from '../shared/useSyncedHead';
 import { AttentionGraph } from './AttentionGraph';
@@ -23,13 +23,22 @@ export interface HeadViewProps {
   initialHead?: HeadRef;
   /** Called when the user picks a layer or head in this view. */
   onSelectHead?: (layer: number, head: number) => void;
+  /** Sentence-pair filter (BertViz's "Attention" menu); ignored for a single sentence. */
+  filter?: AttentionFilter;
 }
 
 const sameToken = (a: TokenFocus | null, b: TokenFocus) =>
   a !== null && a.index === b.index && a.side === b.side;
 
-export function HeadView({ data, selectedHead, initialHead, onSelectHead }: HeadViewProps) {
-  const { tokens, attention } = data;
+export function HeadView({
+  data,
+  selectedHead,
+  initialHead,
+  onSelectHead,
+  filter = 'all',
+}: HeadViewProps) {
+  const { tokens, attention, sentenceBStart } = data;
+  const mask = useMemo(() => segmentMask(filter, sentenceBStart), [filter, sentenceBStart]);
   const shape = useMemo(() => getAttentionShape(attention, tokens.length), [attention, tokens]);
 
   const [requestedHead, setOwnHead] = useSyncedHead(selectedHead, initialHead);
@@ -111,8 +120,10 @@ export function HeadView({ data, selectedHead, initialHead, onSelectHead }: Head
           onHoverToken={setHoveredToken}
           onTogglePin={(t) => setPinnedToken((p) => (sameToken(p, t) ? null : t))}
           onHoverLink={(l) => setHoveredLink(l && { query: l.query, key: l.key })}
+          mask={mask}
+          sentenceBStart={sentenceBStart}
         />
-        <WeightReadout tokens={tokens} weights={weights} hover={hover} />
+        <WeightReadout tokens={tokens} weights={weights} hover={hover} mask={mask} />
       </div>
     </div>
   );

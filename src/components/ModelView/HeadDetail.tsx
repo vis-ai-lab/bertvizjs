@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { AttentionMatrix } from '../../types';
 import { AttentionLines } from './AttentionLines';
-import { tokenY, withAlpha } from '../shared/attention';
+import { tokenY, withAlpha, type SegmentMask } from '../shared/attention';
 import type { HeadRef, LineLayout, TokenFocus, TokenSide } from './types';
 
 interface HeadDetailProps {
@@ -11,6 +11,10 @@ interface HeadDetailProps {
   color: string;
   threshold: number;
   focus: TokenFocus | null;
+  /** Sentence-pair filter; tokens outside its segments are dimmed. */
+  mask: SegmentMask | null;
+  /** Draws a divider above the first sentence-B token. */
+  sentenceBStart?: number;
   onFocusToken: (focus: TokenFocus | null) => void;
   onClose: () => void;
 }
@@ -30,6 +34,8 @@ export function HeadDetail({
   color,
   threshold,
   focus,
+  mask,
+  sentenceBStart,
   onFocusToken,
   onClose,
 }: HeadDetailProps) {
@@ -51,8 +57,13 @@ export function HeadDetail({
       {tokens.map((token, i) => {
         const active = focus?.side === side && focus.index === i;
         const weight = weightFor(side, i);
+        const dimmed = mask && !(side === 'query' ? mask.source(i) : mask.target(i));
         return (
-          <li key={i} style={{ height: ROW_HEIGHT }}>
+          <li
+            key={i}
+            style={{ height: ROW_HEIGHT }}
+            className={i === sentenceBStart ? 'border-t border-dashed border-slate-400' : undefined}
+          >
             <button
               type="button"
               onMouseEnter={() => onFocusToken({ index: i, side })}
@@ -62,7 +73,7 @@ export function HeadDetail({
               title={weight === undefined ? undefined : `${weight.toFixed(3)}`}
               className={`h-full w-full truncate rounded px-1 leading-[22px] ${
                 side === 'query' ? 'text-right' : 'text-left'
-              } ${active ? 'bg-slate-800 text-white' : 'hover:bg-slate-100'}`}
+              } ${active ? 'bg-slate-800 text-white' : 'hover:bg-slate-100'} ${dimmed ? 'opacity-40' : ''}`}
               style={
                 weight === undefined || active
                   ? undefined
@@ -115,6 +126,7 @@ export function HeadDetail({
               color={color}
               threshold={threshold}
               focus={focus}
+              mask={mask}
               strokeWidth={2}
             />
             {focus && (

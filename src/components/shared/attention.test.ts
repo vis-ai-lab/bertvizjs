@@ -7,6 +7,7 @@ import {
   withAlpha,
   clampHead,
   strokeWidthFor,
+  segmentMask,
 } from './attention';
 
 describe('getAttentionShape', () => {
@@ -72,5 +73,24 @@ describe('clampHead', () => {
     const shape = { numLayers: 2, numHeads: 4, sequenceLength: 3 };
     expect(clampHead({ layer: 11, head: 11 }, shape)).toEqual({ layer: 1, head: 3 });
     expect(clampHead({ layer: -1, head: 2 }, shape)).toEqual({ layer: 0, head: 2 });
+  });
+});
+
+describe('segmentMask', () => {
+  // [CLS] a1 [SEP] | b1 [SEP]  → sentence B starts at index 3
+  it('shows everything for "all" or a single sentence', () => {
+    expect(segmentMask('all', 3)).toBeNull();
+    expect(segmentMask('ab', undefined)).toBeNull();
+  });
+
+  it('keeps only the chosen source → target segments', () => {
+    const ab = segmentMask('ab', 3);
+    expect([0, 1, 2, 3, 4].map((i) => ab?.source(i))).toEqual([true, true, true, false, false]);
+    expect([0, 1, 2, 3, 4].map((i) => ab?.target(i))).toEqual([false, false, false, true, true]);
+    expect(ab?.allows(1, 4)).toBe(true);
+    expect(ab?.allows(4, 1)).toBe(false);
+    expect(segmentMask('bb', 3)?.allows(3, 4)).toBe(true);
+    expect(segmentMask('ba', 3)?.allows(3, 0)).toBe(true);
+    expect(segmentMask('aa', 3)?.allows(0, 3)).toBe(false);
   });
 });

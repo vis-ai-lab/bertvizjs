@@ -1,4 +1,5 @@
 import type { TokenFocus } from '../../types';
+import type { SegmentMask } from '../shared/attention';
 import type { AttentionLink, HeadAttention } from './types';
 
 /** Lines lighter than this are invisible anyway, so they are not drawn. */
@@ -42,8 +43,10 @@ export function strongestLinks(
   weights: HeadAttention,
   focus: TokenFocus,
   count = 3,
+  mask: SegmentMask | null = null,
 ): AttentionLink[] {
   return linksFor(getLinks(weights, 0), focus)
+    .filter((l) => !mask || mask.allows(l.query, l.key))
     .sort((a, b) => b.weight - a.weight)
     .slice(0, count);
 }

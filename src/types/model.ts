@@ -1,10 +1,19 @@
 export type ModelArchitecture = 'encoder' | 'decoder';
 
+/** What a model reads: `text` (natural language) or `dna` (genomic sequences, as k-mers). */
+export type ModelDomain = 'text' | 'dna';
+
 export interface ModelConfig {
   /** Stable id used in the UI and worker messages. */
   id: string;
   label: string;
   architecture: ModelArchitecture;
+  domain: ModelDomain;
+  /**
+   * k for k-mer models (DNABERT): input DNA is split into overlapping k-mers
+   * before tokenizing (see `src/onnx/kmer.ts`).
+   */
+  kmer?: number;
   /** Hugging Face Hub repo containing `tokenizer.json` and `tokenizer_config.json`. */
   tokenizerRepo: string;
   /**

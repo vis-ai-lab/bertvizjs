@@ -50,6 +50,16 @@ npm run dev
 The export lands in `public/models/bert-base-uncased/` (git-ignored) and the app picks it up
 automatically.
 
+For genomic DNA, switch the **Mode** to _DNABERT (Genomic DNA)_ after exporting
+[DNABERT-6](https://huggingface.co/zhihan1996/DNA_bert_6):
+
+```bash
+.venv/bin/python scripts/export_onnx.py zhihan1996/DNA_bert_6 --name dnabert-6 --kmer 6 --with-qk
+```
+
+The app splits the sequence into overlapping 6-mers (`ACGTTGCA` → `ACGTTG CGTTGC GTTGCA`) before
+tokenizing, as DNABERT expects. All three views work the same as for text.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for project layout, the export workflow and conventions.
 
 ## Deployment

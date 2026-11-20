@@ -67,6 +67,37 @@ describe('App', () => {
     );
   });
 
+  it('switches between text and DNA mode', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const modelOptions = () =>
+      Array.from(screen.getByLabelText('Model').querySelectorAll('option'), (o) => o.textContent);
+    expect(modelOptions()).toContain('BERT base (uncased)');
+
+    await user.click(screen.getByRole('radio', { name: 'DNABERT (Genomic DNA)' }));
+    expect(modelOptions()).toEqual(['DNABERT-6 (6-mers)']);
+    expect(screen.getByLabelText('DNA sequence')).toHaveValue('ACGTTGCATCGATCGTAGCTAGGCTAACGT');
+    expect(
+      screen.getByText('30 bases → 25 overlapping 6-mers + [CLS]/[SEP] = 27 tokens'),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Sentence B/)).not.toBeInTheDocument();
+    // No DNABERT export in tests: explain how to make one instead of showing English sample data.
+    expect(await screen.findByRole('status')).toHaveTextContent('No DNABERT export found');
+    expect(screen.getByText('Run a prompt to see attention.')).toBeInTheDocument();
+
+    // Invalid DNA is explained before running.
+    await user.clear(screen.getByLabelText('DNA sequence'));
+    await user.type(screen.getByLabelText('DNA sequence'), 'ACGTU');
+    expect(screen.getByText(/Not a DNA sequence.*found U/)).toBeInTheDocument();
+
+    // Each mode keeps its own input.
+    await user.click(screen.getByRole('radio', { name: 'Standard BERT (Text)' }));
+    expect(screen.getByLabelText('Input text')).toHaveValue('The cat sat on the mat.');
+    expect(screen.getByRole('button', { name: 'Layer 0 head 0' })).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'DNABERT (Genomic DNA)' }));
+    expect(screen.getByLabelText('DNA sequence')).toHaveValue('ACGTU');
+  });
+
   it('disables the run button for empty input', async () => {
     const user = userEvent.setup();
     render(<App />);

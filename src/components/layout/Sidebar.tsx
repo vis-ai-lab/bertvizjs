@@ -1,18 +1,56 @@
-import type { ModelConfig, ModelOutput } from '../../types';
+import { DOMAINS } from '../../onnx/models';
+import type { ModelConfig, ModelDomain, ModelOutput } from '../../types';
 
 interface SidebarProps {
+  /** Text or DNA mode; picking one switches to that mode's default model. */
+  domain: ModelDomain;
+  onSelectDomain: (domain: ModelDomain) => void;
+  /** Models of the current mode. */
   models: ModelConfig[];
   selectedModelId: string;
   onSelectModel: (id: string) => void;
   output: ModelOutput | null;
 }
 
-export function Sidebar({ models, selectedModelId, onSelectModel, output }: SidebarProps) {
+export function Sidebar({
+  domain,
+  onSelectDomain,
+  models,
+  selectedModelId,
+  onSelectModel,
+  output,
+}: SidebarProps) {
   const layers = output?.attention.attention.length ?? 0;
   const heads = output?.attention.attention[0]?.length ?? 0;
 
   return (
     <aside className="space-y-6 rounded-lg border border-slate-200 bg-white p-4">
+      <fieldset>
+        <legend className="text-sm font-medium text-slate-700">Mode</legend>
+        <div className="mt-1 grid gap-1 rounded-md bg-slate-100 p-1">
+          {(Object.keys(DOMAINS) as ModelDomain[]).map((d) => (
+            <label
+              key={d}
+              className={`cursor-pointer rounded px-2.5 py-1.5 text-left text-sm font-medium has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-indigo-500 ${
+                d === domain
+                  ? 'bg-white text-indigo-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <input
+                type="radio"
+                name="mode"
+                value={d}
+                checked={d === domain}
+                onChange={() => onSelectDomain(d)}
+                className="sr-only"
+              />
+              {DOMAINS[d].label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       <div>
         <label htmlFor="model-select" className="block text-sm font-medium text-slate-700">
           Model

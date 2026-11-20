@@ -1,6 +1,13 @@
 import { useId, type FormEvent } from 'react';
 
 interface PromptInputProps {
+  /** Field label, e.g. "Input text" or "DNA sequence". */
+  label?: string;
+  placeholder?: string;
+  /** Monospace input, for DNA. */
+  monospace?: boolean;
+  /** One line under the field, e.g. how a DNA sequence is split into k-mers. */
+  hint?: string;
   value: string;
   onChange: (value: string) => void;
   /** Optional second sentence, making a BERT sentence pair. */
@@ -11,6 +18,10 @@ interface PromptInputProps {
 }
 
 export function PromptInput({
+  label = 'Input text',
+  placeholder = 'The cat sat on the mat.',
+  monospace = false,
+  hint,
   value,
   onChange,
   valueB,
@@ -29,7 +40,7 @@ export function PromptInput({
   return (
     <form onSubmit={handleSubmit} className="space-y-2">
       <label htmlFor={id} className="block text-sm font-medium text-slate-700">
-        Input text
+        {label}
       </label>
       <div className="flex flex-col gap-2 sm:flex-row">
         <textarea
@@ -37,8 +48,9 @@ export function PromptInput({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           rows={2}
-          placeholder="The cat sat on the mat."
-          className="min-h-[2.75rem] flex-1 resize-y rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+          placeholder={placeholder}
+          spellCheck={!monospace}
+          className={`min-h-[2.75rem] flex-1 resize-y ${monospace ? 'font-mono tracking-wide break-all' : ''} rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 focus:outline-none`}
         />
         <button
           type="submit"
@@ -48,6 +60,7 @@ export function PromptInput({
           {busy ? 'Running…' : 'Visualize'}
         </button>
       </div>
+      {hint && <p className="text-xs text-slate-500">{hint}</p>}
       {onChangeB && (
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
           <label htmlFor={idB} className="shrink-0 text-xs font-medium text-slate-600">

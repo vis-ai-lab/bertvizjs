@@ -6,6 +6,16 @@ describe('normalizeDna', () => {
     expect(normalizeDna('>chr1 sample\nacgt tgca\r\nTCGA\n')).toBe('ACGTTGCATCGA');
   });
 
+  it('rejects several FASTA records instead of joining them', () => {
+    expect(normalizeDna('>only\nACGT\nTTGC\n')).toBe('ACGTTTGC');
+    expect(() => normalizeDna('>rec1\nACGTAC\n>rec2\nGGTTAA')).toThrow(
+      /^Found 2 FASTA records\. Paste one sequence at a time/,
+    );
+    // Sequence before the first header is a record of its own.
+    expect(() => normalizeDna('ACGTAC\n>rec2\nGGTTAA')).toThrow(/^Found 2 FASTA records/);
+    expect(() => normalizeDna('>a\nAC\n\n>b\nGT\n>c\nTT')).toThrow(/^Found 3 FASTA records/);
+  });
+
   it('accepts N for unknown bases and rejects anything else', () => {
     expect(normalizeDna('ACGNNT')).toBe('ACGNNT');
     expect(() => normalizeDna('ACGU XYZ')).toThrow(/found U, X, Y, Z/);

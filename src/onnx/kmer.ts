@@ -11,14 +11,36 @@ const DNA_BASES = /^[ACGTN]*$/;
 /** BERT's 512 positions minus [CLS] and [SEP]. */
 export const MAX_KMERS = 510;
 
+const isHeader = (line: string) => line.trimStart().startsWith('>');
+
 /**
- * Uppercases a pasted sequence and drops whitespace, line breaks and FASTA
- * header lines (`>name`). Throws if anything other than A, C, G, T or N is left.
+ * Number of FASTA records in `lines`: one per `>` header, plus one for any
+ * sequence lines before the first header.
+ */
+function countRecords(lines: string[]): number {
+  const firstHeader = lines.findIndex(isHeader);
+  if (firstHeader === -1) return 1;
+  const leadingSequence = lines.slice(0, firstHeader).some((line) => line.trim() !== '');
+  return lines.filter(isHeader).length + (leadingSequence ? 1 : 0);
+}
+
+/**
+ * Uppercases a pasted sequence and drops whitespace, line breaks and one FASTA
+ * header line (`>name`). Throws for several FASTA records (joining them would
+ * create k-mers spanning two unrelated sequences) or for anything other than
+ * A, C, G, T or N.
  */
 export function normalizeDna(raw: string): string {
-  const sequence = raw
-    .split(/\r?\n/)
-    .filter((line) => !line.trimStart().startsWith('>'))
+  const lines = raw.split(/\r?\n/);
+  const records = countRecords(lines);
+  if (records > 1) {
+    throw new Error(
+      `Found ${records} FASTA records. Paste one sequence at a time: joining them would ` +
+        'create k-mers that span two unrelated sequences.',
+    );
+  }
+  const sequence = lines
+    .filter((line) => !isHeader(line))
     .join('')
     .replace(/\s+/g, '')
     .toUpperCase();

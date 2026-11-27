@@ -53,6 +53,7 @@ describe('App with a local ONNX export', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(
       '12 layers × 12 heads over 4 tokens',
     );
+    await user.click(screen.getByRole('tab', { name: 'Model View' }));
     const grid = screen.getByRole('group', { name: 'Attention heads by layer' });
     expect(within(grid).getAllByRole('button')).toHaveLength(144);
 

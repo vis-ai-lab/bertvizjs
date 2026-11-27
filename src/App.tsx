@@ -7,7 +7,7 @@ import { NeuronView } from './components/NeuronView';
 import { PromptInput } from './components/PromptInput';
 import { RuntimeOutputPanel, type RuntimeStatus } from './components/RuntimeOutputPanel';
 import { ViewTabs } from './components/ViewTabs';
-import { panelId, tabId } from './components/viewTabsConfig';
+import { panelId, tabId, VIEW_TABS } from './components/viewTabsConfig';
 import { ATTENTION_FILTERS } from './components/shared/attention';
 import { sampleOutput } from './fixtures';
 import {
@@ -75,7 +75,7 @@ export default function App() {
   const setPrompt = (value: string) => setPrompts((p) => ({ ...p, [domain]: value }));
   // Sentence pairs are a text feature; DNA mode runs one sequence.
   const pairText = domain === 'text' ? promptB : '';
-  const [view, setView] = useState<VisualizationView>('model');
+  const [view, setView] = useState<VisualizationView>(VIEW_TABS[0]?.id ?? 'head');
   const [output, setOutput] = useState<ModelOutput | null>(sampleOutput);
   const [status, setStatus] = useState<RuntimeStatus>({ kind: 'demo', message: DEMO_MESSAGE });
   const [source, setSource] = useState<ModelSource | null>(null);

@@ -55,6 +55,12 @@ export function NeuronView({
   const [hoveredQuery, setHoveredQuery] = useState<number | null>(null);
   const [pinnedQuery, setPinnedQuery] = useState<number | null>(null);
   const [hover, setHover] = useState<NeuronHover | null>(null);
+  // A new sentence filter hides other rows; drop a hover that may point at one of them.
+  const [hoverFilter, setHoverFilter] = useState(filter);
+  if (filter !== hoverFilter) {
+    setHoverFilter(filter);
+    setHover(null);
+  }
 
   const selection = 'error' in shape ? null : clampHead(requestedHead, shape);
   const layer = selection?.layer ?? 0;
@@ -90,7 +96,16 @@ export function NeuronView({
   const color = headColor(head);
   const cellWidth = cellWidthFor(headDim);
   const stripWidth = headDim * cellWidth;
-  const validHover = hover && hover.token < n && hover.dim < headDim ? hover : null;
+  // A q × k strip disappears without a mouseleave when the query or filter changes, so only
+  // keep a product hover while its strip is drawn.
+  const productShown = (token: number) => query !== null && (!mask || mask.target(token));
+  const validHover =
+    hover &&
+    hover.token < n &&
+    hover.dim < headDim &&
+    (hover.kind !== 'product' || productShown(hover.token))
+      ? hover
+      : null;
   const highlightDim = validHover?.dim ?? null;
 
   const select = (next: HeadRef) => {

@@ -136,6 +136,25 @@ describe('NeuronView', () => {
     expect(readout()).toHaveTextContent(/^“cat” attends most to “(\[CLS\]|the)”/);
   });
 
+  it('clears a hovered neuron when the sentence filter hides its strip', async () => {
+    const user = userEvent.setup();
+    const output = makeOutput();
+    output.attention.sentenceBStart = 2; // [CLS] the | cat [SEP]
+    const { rerender } = render(<NeuronView output={output} />);
+    await user.click(queryToken('the'));
+
+    const product = strips(/^q × k for cat$/)[0];
+    if (!product) throw new Error('no product strip');
+    fireEvent.mouseMove(product, { clientX: 40 });
+    expect(readout()).toHaveTextContent(/^neuron 2: .*k\(“cat”\)/);
+
+    // A → A hides sentence-B keys, so the "cat" strip and its readout must go.
+    rerender(<NeuronView output={output} filter="aa" />);
+    expect(strips(/^q × k for cat$/)).toHaveLength(0);
+    expect(readout()).toHaveTextContent(/^“the” attends most to/);
+    expect(screen.queryAllByTestId('neuron-highlight')).toHaveLength(0);
+  });
+
   it('explains when the output has no query/key vectors', () => {
     render(<NeuronView output={{ ...makeOutput(), neuron: undefined }} />);
     expect(screen.getByRole('alert')).toHaveTextContent('has no query/key vectors');

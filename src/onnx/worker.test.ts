@@ -10,6 +10,8 @@ const gate = vi.hoisted(() => ({
   created: 0,
   /** Inputs fed to the last `session.run`. */
   feeds: {} as Record<string, number[]>,
+  /** Text passed to the last `encode`, after any k-mer conversion. */
+  encoded: '',
 }));
 
 vi.mock('./source', () => ({
@@ -23,9 +25,10 @@ vi.mock('./source', () => ({
 
 vi.mock('./tokenizer', () => ({
   loadTokenizer: async () => ({}),
-  // A pair encodes as [CLS] a [SEP] b [SEP], with segment id 1 for sentence B.
-  encode: (_tokenizer: unknown, _text: string, textB?: string) =>
-    textB
+  encode: (_tokenizer: unknown, text: string, textB?: string) => {
+    gate.encoded = text;
+    // A pair encodes as [CLS] a [SEP] b [SEP], with segment id 1 for sentence B.
+    return textB
       ? {
           ids: [101, 1, 102, 2, 102],
           tokens: ['[CLS]', 'a', '[SEP]', 'b', '[SEP]'],
@@ -33,7 +36,8 @@ vi.mock('./tokenizer', () => ({
           tokenTypeIds: [0, 0, 0, 1, 1],
           sentenceBStart: 3,
         }
-      : { ids: [1, 2], tokens: ['a', 'b'], attentionMask: [1, 1], tokenTypeIds: [0, 0] },
+      : { ids: [1, 2], tokens: ['a', 'b'], attentionMask: [1, 1], tokenTypeIds: [0, 0] };
+  },
 }));
 
 vi.mock('./session', () => ({
@@ -138,5 +142,29 @@ describe('inference worker', () => {
     expect(gate.feeds.token_type_ids).toEqual([0, 0]);
     const single = replyTo(3);
     expect(single?.type === 'result' && 'sentenceBStart' in single.output.attention).toBe(false);
+  });
+
+  it('splits DNA into k-mers for DNABERT and reports invalid sequences', async () => {
+    send({ type: 'load', requestId: 1, modelId: 'dnabert-6' });
+    await vi.waitFor(() => expect(replyTo(1)?.type).toBe('loaded'));
+    const loaded = replyTo(1);
+    // The self-test runs a DNA sequence, not English.
+    expect(loaded?.type === 'loaded' && loaded.info.selfTest.text).toBe('ACGTTGCATCGATCGTAGCTA');
+
+    send({ type: 'run', requestId: 2, text: 'acgttg\nca' });
+    await vi.waitFor(() => expect(replyTo(2)?.type).toBe('result'));
+    expect(gate.encoded).toBe('ACGTTG CGTTGC GTTGCA');
+
+    send({ type: 'run', requestId: 3, text: 'ACGT-XYZ' });
+    await vi.waitFor(() => expect(replyTo(3)?.type).toBe('error'));
+    expect(replyTo(3)).toMatchObject({ message: expect.stringMatching(/^Not a DNA sequence/) });
+  });
+
+  it('leaves text unchanged for text models', async () => {
+    send({ type: 'load', requestId: 1, modelId: 'bert-base-uncased' });
+    await vi.waitFor(() => expect(replyTo(1)?.type).toBe('loaded'));
+    send({ type: 'run', requestId: 2, text: 'acgt cat' });
+    await vi.waitFor(() => expect(replyTo(2)?.type).toBe('result'));
+    expect(gate.encoded).toBe('acgt cat');
   });
 });

@@ -15,6 +15,7 @@ import {
 } from './session';
 import { resolveModelSource } from './source';
 import { findAttentionProblem, unstackAttention, unstackHeadVectors } from './tensors';
+import { toKmerText } from './kmer';
 import { encode, loadTokenizer } from './tokenizer';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -29,6 +30,7 @@ interface LoadedModel {
 let model: LoadedModel | null = null;
 
 const SELF_TEST_TEXT = 'The cat sat on the mat.';
+const DNA_SELF_TEST_TEXT = 'ACGTTGCATCGATCGTAGCTA';
 
 async function load(modelId: string): Promise<ModelLoadInfo> {
   const config = getModelConfig(modelId);
@@ -49,6 +51,7 @@ async function load(modelId: string): Promise<ModelLoadInfo> {
 
   // Try each backend and keep the first whose self-test output is valid attention.
   // WebGPU can return correctly shaped but all-zero tensors (see findAttentionProblem).
+  const selfTestText = config.domain === 'dna' ? DNA_SELF_TEST_TEXT : SELF_TEST_TEXT;
   const failures: string[] = [];
   for (const backend of await candidateBackends()) {
     let session: InferenceSession | null = null;
@@ -58,7 +61,7 @@ async function load(modelId: string): Promise<ModelLoadInfo> {
       const loaded: LoadedModel = { config, tokenizer, session, backend };
       model = loaded;
       const runStart = performance.now();
-      const { tokens, outputs } = await infer(loaded, SELF_TEST_TEXT);
+      const { tokens, outputs } = await infer(loaded, selfTestText);
       const problem = attentionProblem(outputs);
       if (problem) throw new Error(problem);
 
@@ -69,7 +72,7 @@ async function load(modelId: string): Promise<ModelLoadInfo> {
         outputNames: [...session.outputNames],
         backend,
         ...(failures.length > 0 && { fallbackReason: failures.join('; ') }),
-        selfTest: { text: SELF_TEST_TEXT, tokens, shapes: dimsOf(outputs) },
+        selfTest: { text: selfTestText, tokens, shapes: dimsOf(outputs) },
         loadMs,
         runMs: performance.now() - runStart,
       };
@@ -98,8 +101,10 @@ function attentionProblem(outputs: InferenceSession.OnnxValueMapType): string | 
 
 /** Runs `text` through `target`, which callers capture before awaiting. */
 async function infer(target: LoadedModel, text: string, textB?: string) {
-  const { tokenizer, session } = target;
-  const encoding = encode(tokenizer, text, textB);
+  const { tokenizer, session, config } = target;
+  // DNABERT reads overlapping k-mers: "ACGTTGCA" → "ACGTTG CGTTGC GTTGCA".
+  const toModelText = (t: string) => (config.kmer ? toKmerText(t, config.kmer) : t);
+  const encoding = encode(tokenizer, toModelText(text), textB && toModelText(textB));
 
   const feeds: Record<string, Tensor> = {
     input_ids: int64Tensor(encoding.ids),

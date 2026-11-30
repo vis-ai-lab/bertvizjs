@@ -29,6 +29,11 @@ Examples:
     python scripts/export_onnx.py google-bert/bert-base-uncased --with-qk --quantize
     python scripts/export_onnx.py distilbert/distilbert-base-uncased --fixture \\
         --text "The cat sat on the mat."
+    python scripts/export_onnx.py zhihan1996/DNA_bert_6 --name dnabert-6 --kmer 6 --with-qk
+
+DNABERT reads DNA as overlapping k-mers ("ACGTTGCA" -> "ACGTTG CGTTGC GTTGCA").
+With --kmer K, --text is a raw DNA sequence and is split the same way the
+browser does (src/onnx/kmer.ts), and K is recorded in manifest.json.
 
 For the deployed site, upload the .onnx to the Hugging Face Hub (GitHub Pages
 caps files at 100 MB) and set `onnxUrl` for the model in src/onnx/models.ts.
@@ -106,6 +111,25 @@ class AttentionExporter(torch.nn.Module):
         return attentions, queries, keys
 
 
+DEFAULT_TEXT = "The cat sat on the mat."
+DNA_BASES = set("ACGTN")
+DEFAULT_DNA_TEXT = "ACGTTGCATCGATCGTAGCTA"
+
+
+def to_kmers(sequence: str, k: int) -> str:
+    """Overlapping k-mers (stride 1) joined by spaces, DNABERT's input format.
+
+    Mirrors toKmerText() in src/onnx/kmer.ts.
+    """
+    seq = "".join(sequence.split()).upper()
+    bad = sorted(set(seq) - DNA_BASES)
+    if bad:
+        raise SystemExit(f"--text is not a DNA sequence: unexpected {', '.join(bad)}")
+    if len(seq) < k:
+        raise SystemExit(f"--text needs at least {k} bases for {k}-mers, got {len(seq)}")
+    return " ".join(seq[i : i + k] for i in range(len(seq) - k + 1))
+
+
 def build_inputs(tokenizer, text: str, uses_token_types: bool):
     enc = tokenizer(text, return_tensors="pt")
     names = ["input_ids", "attention_mask"] + (["token_type_ids"] if uses_token_types else [])
@@ -113,9 +137,13 @@ def build_inputs(tokenizer, text: str, uses_token_types: bool):
 
 
 def export(args) -> None:
-    tokenizer = AutoTokenizer.from_pretrained(args.model)
+    # Never run Hub code: DNABERT's config points AutoModel at a custom class
+    # (auto_map), but its weights load into the built-in BertModel unchanged.
+    tokenizer = AutoTokenizer.from_pretrained(args.model, trust_remote_code=False)
     # Eager attention is required: SDPA/flash kernels don't return weights.
-    model = AutoModel.from_pretrained(args.model, attn_implementation="eager").eval()
+    model = AutoModel.from_pretrained(
+        args.model, attn_implementation="eager", trust_remote_code=False
+    ).eval()
     # Some tokenizers emit token_type_ids for models that never read them (DistilBERT
     # loads as a BertTokenizer in transformers 5.x), so the model must accept it too.
     uses_token_types = (
@@ -124,7 +152,13 @@ def export(args) -> None:
     )
     wrapper = AttentionExporter(model, args.with_qk).eval()
 
-    enc, input_names, inputs = build_inputs(tokenizer, args.text, uses_token_types)
+    if args.kmer:
+        if args.text == DEFAULT_TEXT:
+            args.text = DEFAULT_DNA_TEXT
+        args.model_text = to_kmers(args.text, args.kmer)
+    else:
+        args.model_text = args.text
+    enc, input_names, inputs = build_inputs(tokenizer, args.model_text, uses_token_types)
     output_names = [OUTPUT_NAMES["attentions"]]
     if args.with_qk:
         output_names += [OUTPUT_NAMES["queries"], OUTPUT_NAMES["keys"]]
@@ -213,6 +247,8 @@ def write_manifest(out_dir: Path, args, onnx_file: str, input_names, output_name
         "inputs": input_names,
         "outputs": output_names,
         "sampleText": args.text,
+        # Present for k-mer models (DNABERT): the app splits DNA into k-mers before tokenizing.
+        **({"kmer": args.kmer} if args.kmer else {}),
         "sampleShapes": shapes,
     }
     path = out_dir / "manifest.json"
@@ -247,7 +283,13 @@ def main() -> None:
     parser.add_argument("model", help="Hugging Face model id, e.g. google-bert/bert-base-uncased")
     parser.add_argument("--with-qk", action="store_true", help="also export queries/keys for Neuron View")
     parser.add_argument("--quantize", action="store_true", help="also write a dynamic int8 quantized model")
-    parser.add_argument("--text", default="The cat sat on the mat.", help="sample input for tracing/fixtures")
+    parser.add_argument("--text", default=DEFAULT_TEXT, help="sample input for tracing/fixtures")
+    parser.add_argument(
+        "--kmer",
+        type=int,
+        metavar="K",
+        help="k-mer model (DNABERT): --text is raw DNA, split into overlapping K-mers",
+    )
     parser.add_argument(
         "--out-dir",
         default=str(Path(__file__).resolve().parent.parent / "public/models"),

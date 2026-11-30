@@ -17,12 +17,15 @@ describe('ViewTabs', () => {
   it('supports arrow-key navigation with wrap-around', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    render(<ViewTabs active="model" onChange={onChange} />);
+    render(<ViewTabs active="head" onChange={onChange} />);
 
-    screen.getByRole('tab', { name: 'Model View' }).focus();
+    // Order: Head View, Model View, Neuron View.
+    screen.getByRole('tab', { name: 'Head View' }).focus();
     await user.keyboard('{ArrowLeft}');
     expect(onChange).toHaveBeenLastCalledWith('neuron');
 
+    await user.keyboard('{ArrowRight}');
+    expect(onChange).toHaveBeenLastCalledWith('head');
     await user.keyboard('{ArrowRight}');
     expect(onChange).toHaveBeenLastCalledWith('model');
   });

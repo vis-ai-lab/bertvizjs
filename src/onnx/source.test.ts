@@ -6,6 +6,7 @@ const config: ModelConfig = {
   id: 'bert-base-uncased',
   label: 'BERT',
   architecture: 'encoder',
+  domain: 'text',
   tokenizerRepo: 'google-bert/bert-base-uncased',
   onnxUrl: null,
 };

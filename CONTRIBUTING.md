@@ -48,6 +48,13 @@ dropped:
    `--fixture` also writes a real-model JSON fixture to `src/fixtures/`. `--with-qk`
    currently supports BERT, RoBERTa and DistilBERT.
 
+   **k-mer models (DNABERT):** pass `--kmer K` and a raw DNA `--text`, e.g.
+   `zhihan1996/DNA_bert_6 --name dnabert-6 --kmer 6 --with-qk`. The script loads the weights
+   into transformers' built-in `BertModel` with `trust_remote_code=False` (DNABERT's config
+   points at custom Hub code, which is never run) and records `kmer` in the manifest. In
+   `src/onnx/models.ts`, give the model `domain: 'dna'` and `kmer: K`: the worker then splits
+   input into k-mers with `src/onnx/kmer.ts`, which mirrors the script's `to_kmers()`.
+
 2. Run `npm run dev`. The app finds `/models/<id>/manifest.json` and loads that model in the
    worker instead of the synthetic sample. After the first Visualize, the "Model check" panel
    shows the source, the inputs and the output shapes from a self-test sentence, and the

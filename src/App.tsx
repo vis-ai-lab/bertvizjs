@@ -7,19 +7,22 @@ import { NeuronView } from './components/NeuronView';
 import { PromptInput } from './components/PromptInput';
 import { RuntimeOutputPanel, type RuntimeStatus } from './components/RuntimeOutputPanel';
 import { ViewTabs } from './components/ViewTabs';
-import { panelId, tabId } from './components/viewTabsConfig';
+import { panelId, tabId, VIEW_TABS } from './components/viewTabsConfig';
 import { ATTENTION_FILTERS } from './components/shared/attention';
 import { sampleOutput } from './fixtures';
 import {
   DEFAULT_MODEL_ID,
+  DOMAINS,
   getModelConfig,
   InferenceClient,
-  MODELS,
+  modelsFor,
+  normalizeDna,
   resolveModelSource,
 } from './onnx';
 import type {
   AttentionFilter,
   HeadRef,
+  ModelDomain,
   ModelLoadInfo,
   ModelOutput,
   ModelSource,
@@ -28,6 +31,27 @@ import type {
 
 const DEMO_MESSAGE =
   'No exported ONNX model is configured yet. Showing synthetic sample data for “the cat sat on the mat”.';
+const DNA_DEMO_MESSAGE =
+  'No DNABERT export found. Export it with `python scripts/export_onnx.py zhihan1996/DNA_bert_6 ' +
+  '--name dnabert-6 --kmer 6 --with-qk`, then reload.';
+
+/** For k-mer models: how the typed sequence becomes tokens, or why it can't. */
+function dnaHint(raw: string, k: number | undefined): string | undefined {
+  if (!k) return undefined;
+  try {
+    const bases = normalizeDna(raw).length;
+    const kmers = Math.max(bases - k + 1, 0);
+    return `${bases} bases → ${kmers} overlapping ${k}-mers + [CLS]/[SEP] = ${kmers + 2} tokens`;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+/** What to show for a model without an export: sample text attention, or nothing for DNA. */
+const demoFor = (domain: ModelDomain) =>
+  domain === 'dna'
+    ? { output: null, status: { kind: 'demo', message: DNA_DEMO_MESSAGE } as const }
+    : { output: sampleOutput, status: { kind: 'demo', message: DEMO_MESSAGE } as const };
 
 /** Pause after the last keystroke before re-running a loaded model. */
 const LIVE_DELAY_MS = 350;
@@ -37,11 +61,21 @@ const inputKey = (text: string, textB: string) => JSON.stringify([text, textB.tr
 const parseInputKey = (key: string) => JSON.parse(key) as [string, string];
 
 export default function App() {
-  const [prompt, setPrompt] = useState('The cat sat on the mat.');
+  // One input per mode, so switching Text ↔ DNA keeps what was typed in each.
+  const [prompts, setPrompts] = useState<Record<ModelDomain, string>>({
+    text: DOMAINS.text.example,
+    dna: DOMAINS.dna.example,
+  });
   const [promptB, setPromptB] = useState('');
   const [filter, setFilter] = useState<AttentionFilter>('all');
   const [modelId, setModelId] = useState(DEFAULT_MODEL_ID);
-  const [view, setView] = useState<VisualizationView>('model');
+  // The mode is the selected model's domain, so the two can never disagree.
+  const domain = getModelConfig(modelId).domain;
+  const prompt = prompts[domain];
+  const setPrompt = (value: string) => setPrompts((p) => ({ ...p, [domain]: value }));
+  // Sentence pairs are a text feature; DNA mode runs one sequence.
+  const pairText = domain === 'text' ? promptB : '';
+  const [view, setView] = useState<VisualizationView>(VIEW_TABS[0]?.id ?? 'head');
   const [output, setOutput] = useState<ModelOutput | null>(sampleOutput);
   const [status, setStatus] = useState<RuntimeStatus>({ kind: 'demo', message: DEMO_MESSAGE });
   const [source, setSource] = useState<ModelSource | null>(null);
@@ -79,20 +113,25 @@ export default function App() {
     shownTextRef.current = null;
     setModelId(id);
     setSource(null);
-    setOutput(sampleOutput);
+    setOutput(demoFor(getModelConfig(id).domain).output);
     setStatus({ kind: 'loading', message: `Looking for ${getModelConfig(id).label}…` });
+  };
+
+  const selectDomain = (next: ModelDomain) => {
+    if (next !== domain) selectModel(DOMAINS[next].defaultModelId);
   };
 
   // Look for a local export (public/models/<id>/) or a configured onnxUrl.
   useEffect(() => {
     let cancelled = false;
-    void resolveModelSource(getModelConfig(modelId)).then((found) => {
+    const config = getModelConfig(modelId);
+    void resolveModelSource(config).then((found) => {
       if (cancelled) return;
       setSource(found);
       setStatus(
         found
           ? { kind: 'idle', message: `Found ONNX model at ${found.description}. Press Visualize.` }
-          : { kind: 'demo', message: DEMO_MESSAGE },
+          : demoFor(config.domain).status,
       );
     });
     return () => {
@@ -124,8 +163,9 @@ export default function App() {
       const request = requestRef.current;
       const outdated = () => request !== requestRef.current;
       if (!source) {
-        setOutput(sampleOutput);
-        setStatus({ kind: 'demo', message: DEMO_MESSAGE });
+        const demo = demoFor(config.domain);
+        setOutput(demo.output);
+        setStatus(demo.status);
         return;
       }
       // Record the newest text before any skip, so it replaces whatever is queued.
@@ -192,9 +232,9 @@ export default function App() {
   // Once a model is loaded, re-run it as the user types.
   useEffect(() => {
     if (!source || loadedModelId !== modelId || !prompt.trim()) return;
-    const timer = setTimeout(() => void handleRun(inputKey(prompt, promptB), true), LIVE_DELAY_MS);
+    const timer = setTimeout(() => void handleRun(inputKey(prompt, pairText), true), LIVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [prompt, promptB, source, loadedModelId, modelId, handleRun]);
+  }, [prompt, pairText, source, loadedModelId, modelId, handleRun]);
 
   // The filter only applies to sentence pairs; a single sentence always shows all attention.
   const isPair = output?.attention.sentenceBStart !== undefined;
@@ -205,7 +245,9 @@ export default function App() {
       <Header />
       <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[16rem_1fr]">
         <Sidebar
-          models={MODELS}
+          domain={domain}
+          onSelectDomain={selectDomain}
+          models={modelsFor(domain)}
           selectedModelId={modelId}
           onSelectModel={selectModel}
           output={output}
@@ -214,11 +256,15 @@ export default function App() {
         <div className="min-w-0 space-y-6">
           <section className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
             <PromptInput
+              label={DOMAINS[domain].inputLabel}
+              placeholder={DOMAINS[domain].example}
+              monospace={domain === 'dna'}
+              hint={dnaHint(prompt, getModelConfig(modelId).kmer)}
               value={prompt}
               onChange={setPrompt}
               valueB={promptB}
-              onChangeB={setPromptB}
-              onSubmit={() => void handleRun(inputKey(prompt, promptB))}
+              onChangeB={domain === 'text' ? setPromptB : undefined}
+              onSubmit={() => void handleRun(inputKey(prompt, pairText))}
               busy={status.kind === 'loading'}
             />
             <RuntimeOutputPanel

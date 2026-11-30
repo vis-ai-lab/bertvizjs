@@ -12,8 +12,8 @@ describe('App', () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Input text')).toBeInTheDocument();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-      'Model View',
       'Head View',
+      'Model View',
       'Neuron View',
     ]);
   });
@@ -22,7 +22,9 @@ describe('App', () => {
     render(<App />);
 
     expect(screen.getByRole('status')).toHaveTextContent(/synthetic sample data/);
-    expect(screen.getByRole('button', { name: 'Layer 0 head 0' })).toBeInTheDocument();
+    // Head View is the front page.
+    expect(screen.getByRole('tabpanel')).toHaveAccessibleName('Head View');
+    expect(screen.getByRole('heading', { name: 'Layer 0 · Head 0' })).toBeInTheDocument();
   });
 
   it('reports a local ONNX export when one is served', async () => {
@@ -42,9 +44,12 @@ describe('App', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('tab', { name: 'Head View' }));
-    expect(screen.getByRole('tabpanel')).toHaveAccessibleName('Head View');
+    expect(screen.getByRole('tab', { name: 'Head View' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('list', { name: 'Query tokens' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Model View' }));
+    expect(screen.getByRole('tabpanel')).toHaveAccessibleName('Model View');
+    expect(screen.getByRole('button', { name: 'Layer 0 head 0' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Neuron View' }));
     expect(screen.getByRole('heading', { name: 'Neuron View' })).toBeInTheDocument();
@@ -55,6 +60,7 @@ describe('App', () => {
     const user = userEvent.setup();
     render(<App />);
 
+    await user.click(screen.getByRole('tab', { name: 'Model View' }));
     await user.click(screen.getByRole('button', { name: 'Layer 1 head 2' }));
     await user.click(screen.getByRole('tab', { name: 'Head View' }));
     expect(screen.getByRole('heading', { name: 'Layer 1 · Head 2' })).toBeInTheDocument();
@@ -65,6 +71,37 @@ describe('App', () => {
       'aria-pressed',
       'true',
     );
+  });
+
+  it('switches between text and DNA mode', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const modelOptions = () =>
+      Array.from(screen.getByLabelText('Model').querySelectorAll('option'), (o) => o.textContent);
+    expect(modelOptions()).toContain('BERT base (uncased)');
+
+    await user.click(screen.getByRole('radio', { name: 'DNABERT (Genomic DNA)' }));
+    expect(modelOptions()).toEqual(['DNABERT-6 (6-mers)']);
+    expect(screen.getByLabelText('DNA sequence')).toHaveValue('ACGTTGCATCGATCGTAGCTAGGCTAACGT');
+    expect(
+      screen.getByText('30 bases → 25 overlapping 6-mers + [CLS]/[SEP] = 27 tokens'),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Sentence B/)).not.toBeInTheDocument();
+    // No DNABERT export in tests: explain how to make one instead of showing English sample data.
+    expect(await screen.findByRole('status')).toHaveTextContent('No DNABERT export found');
+    expect(screen.getByText('Run a prompt to see attention.')).toBeInTheDocument();
+
+    // Invalid DNA is explained before running.
+    await user.clear(screen.getByLabelText('DNA sequence'));
+    await user.type(screen.getByLabelText('DNA sequence'), 'ACGTU');
+    expect(screen.getByText(/Not a DNA sequence.*found U/)).toBeInTheDocument();
+
+    // Each mode keeps its own input.
+    await user.click(screen.getByRole('radio', { name: 'Standard BERT (Text)' }));
+    expect(screen.getByLabelText('Input text')).toHaveValue('The cat sat on the mat.');
+    expect(screen.getByRole('heading', { name: 'Layer 0 · Head 0' })).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'DNABERT (Genomic DNA)' }));
+    expect(screen.getByLabelText('DNA sequence')).toHaveValue('ACGTU');
   });
 
   it('disables the run button for empty input', async () => {

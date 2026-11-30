@@ -26,9 +26,29 @@ export interface AttentionLink {
   weight: number;
 }
 
-/** A line identified by its endpoints; its weight is read from the current matrix. */
-export type LinkRef = Pick<AttentionLink, 'query' | 'key'>;
+/** One head drawn in the multi-head overlay: its index, weights and colour. */
+export interface OverlayHead {
+  head: number;
+  weights: HeadAttention;
+  color: string;
+}
+
+/** A line in the overlay, tagged with the head it belongs to. */
+export interface HeadLink extends AttentionLink {
+  head: number;
+}
+
+/** A line identified by head and endpoints; its weight is read from the current matrix. */
+export type LinkRef = Pick<HeadLink, 'head' | 'query' | 'key'>;
 
 /** What the weight readout describes: a hovered line, or a hovered/pinned token. */
-export type HeadViewHover =
-  { kind: 'link'; link: AttentionLink } | { kind: 'token'; token: TokenFocus };
+export type HeadViewHover = { kind: 'link'; link: HeadLink } | { kind: 'token'; token: TokenFocus };
+
+/**
+ * Heads shown together in Head View. `primary` is the head other views follow
+ * (the last one added); `heads` always contains it.
+ */
+export interface HeadOverlay {
+  primary: number;
+  heads: readonly number[];
+}

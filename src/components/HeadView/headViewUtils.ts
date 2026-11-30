@@ -1,6 +1,6 @@
 import type { TokenFocus } from '../../types';
 import type { SegmentMask } from '../shared/attention';
-import type { AttentionLink, HeadAttention } from './types';
+import type { AttentionLink, HeadAttention, HeadOverlay } from './types';
 
 /** Lines lighter than this are invisible anyway, so they are not drawn. */
 export const MIN_DRAWN_WEIGHT = 0.005;
@@ -17,7 +17,7 @@ export function getLinks(weights: HeadAttention, minWeight = MIN_DRAWN_WEIGHT): 
 }
 
 /** Lines from (query focus) or to (key focus) the focused token; all lines without focus. */
-export function linksFor(links: AttentionLink[], focus: TokenFocus | null): AttentionLink[] {
+export function linksFor<L extends AttentionLink>(links: L[], focus: TokenFocus | null): L[] {
   if (!focus) return links;
   return links.filter((l) => (focus.side === 'query' ? l.query : l.key) === focus.index);
 }
@@ -49,4 +49,19 @@ export function strongestLinks(
     .filter((l) => !mask || mask.allows(l.query, l.key))
     .sort((a, b) => b.weight - a.weight)
     .slice(0, count);
+}
+
+/**
+ * Clicking head `head` in the overlay (BertViz-style): adds it and makes it the
+ * primary head, or removes it. The last visible head can't be removed; removing
+ * the primary hands that role to the lowest remaining head.
+ */
+export function toggleOverlayHead(overlay: HeadOverlay, head: number): HeadOverlay {
+  if (!overlay.heads.includes(head)) {
+    return { primary: head, heads: [...overlay.heads, head].sort((a, b) => a - b) };
+  }
+  if (overlay.heads.length === 1) return overlay;
+  const heads = overlay.heads.filter((h) => h !== head);
+  const primary = head === overlay.primary ? (heads[0] ?? head) : overlay.primary;
+  return { primary, heads };
 }

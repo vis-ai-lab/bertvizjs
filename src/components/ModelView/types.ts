@@ -1,4 +1,5 @@
 import type { LayerAttention, TokenFocus } from '../../types';
+import type { SegmentMask } from '../shared/attention';
 
 export type { AttentionShape, HeadRef, TokenFocus, TokenSide } from '../../types';
 
@@ -27,4 +28,6 @@ export interface LinePathOptions {
   threshold: number;
   /** When set, only lines from (query) or to (key) this token are drawn. */
   focus: TokenFocus | null;
+  /** Sentence-pair filter: only query → key lines it allows are drawn. */
+  mask?: SegmentMask | null;
 }

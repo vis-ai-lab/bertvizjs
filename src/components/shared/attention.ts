@@ -1,5 +1,5 @@
 import { schemeCategory10 } from 'd3';
-import type { AttentionShape, HeadRef, LayerAttention } from '../../types';
+import type { AttentionFilter, AttentionShape, HeadRef, LayerAttention } from '../../types';
 
 /** Per-head colours, cycled like BertViz's `d3.schemeCategory10`. */
 export function headColor(head: number): string {
@@ -47,4 +47,48 @@ export function withAlpha(hex: string, alpha: number): string {
     .toString(16)
     .padStart(2, '0');
   return `${hex}${a}`;
+}
+
+/** Line width grows with weight: 0.5px at 0 up to 4px at 1. */
+export const strokeWidthFor = (weight: number) => 0.5 + 3.5 * Math.min(Math.max(weight, 0), 1);
+
+/** Clamps a requested head into `shape`, e.g. a BERT selection shown on a smaller model. */
+export function clampHead(ref: HeadRef, shape: AttentionShape): HeadRef {
+  const clamp = (v: number, n: number) => Math.min(Math.max(Math.trunc(v), 0), n - 1);
+  return { layer: clamp(ref.layer, shape.numLayers), head: clamp(ref.head, shape.numHeads) };
+}
+
+/** Labels for the sentence-pair attention filter, as in BertViz. */
+export const ATTENTION_FILTERS: { id: AttentionFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'aa', label: 'Sentence A → Sentence A' },
+  { id: 'bb', label: 'Sentence B → Sentence B' },
+  { id: 'ab', label: 'Sentence A → Sentence B' },
+  { id: 'ba', label: 'Sentence B → Sentence A' },
+];
+
+/** Which segments a filter keeps as queries (source) and keys (target). */
+export interface SegmentMask {
+  /** Whether token `index` can be a query under the filter. */
+  source: (index: number) => boolean;
+  /** Whether token `index` can be a key under the filter. */
+  target: (index: number) => boolean;
+  /** Whether the query → key line is shown. */
+  allows: (query: number, key: number) => boolean;
+}
+
+/**
+ * Mask for `filter`, or `null` when everything is shown (`all`, or a single
+ * sentence with no `sentenceBStart`). Weights are not renormalised, as in BertViz.
+ */
+export function segmentMask(
+  filter: AttentionFilter,
+  sentenceBStart: number | undefined,
+): SegmentMask | null {
+  if (filter === 'all' || sentenceBStart === undefined) return null;
+  const inB = (i: number) => i >= sentenceBStart;
+  const [sourceB, targetB] = [filter[0] === 'b', filter[1] === 'b'];
+  const source = (i: number) => inB(i) === sourceB;
+  const target = (i: number) => inB(i) === targetB;
+  return { source, target, allows: (q, k) => source(q) && target(k) };
 }

@@ -47,7 +47,8 @@ describe('App', () => {
     expect(screen.getByRole('list', { name: 'Query tokens' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Neuron View' }));
-    expect(screen.getByText(/Query\/key vectors available/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Neuron View' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Query token cat' })).toBeInTheDocument();
   });
 
   it('syncs the selected head between Model View and Head View', async () => {

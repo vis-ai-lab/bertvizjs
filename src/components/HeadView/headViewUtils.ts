@@ -1,4 +1,5 @@
-import type { AttentionShape, HeadRef, TokenFocus } from '../../types';
+import type { TokenFocus } from '../../types';
+import type { SegmentMask } from '../shared/attention';
 import type { AttentionLink, HeadAttention } from './types';
 
 /** Lines lighter than this are invisible anyway, so they are not drawn. */
@@ -21,9 +22,6 @@ export function linksFor(links: AttentionLink[], focus: TokenFocus | null): Atte
   return links.filter((l) => (focus.side === 'query' ? l.query : l.key) === focus.index);
 }
 
-/** Line width grows with weight: 0.5px at 0 up to 4px at 1. */
-export const strokeWidthFor = (weight: number) => 0.5 + 3.5 * Math.min(Math.max(weight, 0), 1);
-
 export const formatWeight = (weight: number) => weight.toFixed(3);
 
 /**
@@ -45,14 +43,10 @@ export function strongestLinks(
   weights: HeadAttention,
   focus: TokenFocus,
   count = 3,
+  mask: SegmentMask | null = null,
 ): AttentionLink[] {
   return linksFor(getLinks(weights, 0), focus)
+    .filter((l) => !mask || mask.allows(l.query, l.key))
     .sort((a, b) => b.weight - a.weight)
     .slice(0, count);
-}
-
-/** Clamps a requested head into `shape`, e.g. a BERT selection shown on a smaller model. */
-export function clampHead(ref: HeadRef, shape: AttentionShape): HeadRef {
-  const clamp = (v: number, n: number) => Math.min(Math.max(Math.trunc(v), 0), n - 1);
-  return { layer: clamp(ref.layer, shape.numLayers), head: clamp(ref.head, shape.numHeads) };
 }

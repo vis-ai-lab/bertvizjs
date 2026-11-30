@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { segmentMask } from '../shared/attention';
 import { buildLinePaths, moveInGrid, OPACITY_LEVELS, thumbnailHeight } from './modelViewUtils';
 
 const layout = { width: 10, height: 20, inset: 0 };
@@ -54,6 +55,27 @@ describe('buildLinePaths', () => {
       focus: { index: 0, side: 'key' },
     });
     expect(toKey0.map((p) => p.d).join('')).toBe('M0 15.00L10 5.00M0 5.00L10 5.00');
+  });
+});
+
+describe('buildLinePaths with a sentence-pair filter', () => {
+  it('draws only the query → key lines the mask allows', () => {
+    // 3 tokens, sentence B starts at index 2; A → B keeps only lines from 0/1 to 2.
+    const matrix = [
+      [0.4, 0.3, 0.3],
+      [0.4, 0.3, 0.3],
+      [0.4, 0.3, 0.3],
+    ];
+    const paths = buildLinePaths(
+      matrix,
+      { width: 10, height: 30, inset: 0 },
+      {
+        threshold: 0,
+        focus: null,
+        mask: segmentMask('ab', 2),
+      },
+    );
+    expect(paths.map((p) => p.d).join('')).toBe('M0 5.00L10 25.00M0 15.00L10 25.00');
   });
 });
 

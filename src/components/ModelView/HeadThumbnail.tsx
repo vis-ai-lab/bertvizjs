@@ -1,5 +1,6 @@
 import { memo, type KeyboardEvent } from 'react';
 import type { AttentionMatrix } from '../../types';
+import type { SegmentMask } from '../shared/attention';
 import { AttentionLines } from './AttentionLines';
 import type { HeadRef, LineLayout, TokenFocus } from './types';
 
@@ -11,6 +12,7 @@ interface HeadThumbnailProps {
   color: string;
   threshold: number;
   focus: TokenFocus | null;
+  mask: SegmentMask | null;
   selected: boolean;
   /** Roving tabindex: only one thumbnail in the grid is tabbable. */
   tabbable: boolean;
@@ -28,6 +30,7 @@ export const HeadThumbnail = memo(function HeadThumbnail({
   color,
   threshold,
   focus,
+  mask,
   selected,
   tabbable,
   onSelect,
@@ -58,6 +61,7 @@ export const HeadThumbnail = memo(function HeadThumbnail({
           color={color}
           threshold={threshold}
           focus={focus}
+          mask={mask}
           strokeWidth={1}
         />
       </svg>

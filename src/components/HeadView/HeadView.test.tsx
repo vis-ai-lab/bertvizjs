@@ -144,6 +144,31 @@ describe('HeadView', () => {
     expect(queryToken('cat')).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('filters a sentence pair like BertViz’s attention menu', () => {
+    // [CLS] a [SEP] | b [SEP] with uniform attention: 5 × 5 lines in total.
+    const pair = ['[CLS]', 'a', '[SEP]', 'b', '[SEP]'];
+    const uniform = pair.map(() => pair.map(() => 0.2));
+    const data: AttentionData = { tokens: pair, attention: [[uniform]], sentenceBStart: 3 };
+    const { rerender } = render(<HeadView data={data} />);
+    expect(links()).toHaveLength(25);
+
+    // A → B: 3 sentence-A queries × 2 sentence-B keys.
+    rerender(<HeadView data={data} filter="ab" />);
+    expect(links()).toHaveLength(6);
+    expect(screen.getByRole('button', { name: 'Query token b' })).toHaveClass('opacity-40');
+    expect(screen.getByRole('button', { name: 'Key token b' })).not.toHaveClass('opacity-40');
+    // Dashed divider above the first sentence-B token, on both sides.
+    expect(screen.getByRole('button', { name: 'Key token b' }).closest('li')).toHaveClass(
+      'border-dashed',
+    );
+
+    rerender(<HeadView data={data} filter="bb" />);
+    expect(links()).toHaveLength(4);
+    // A single sentence ignores the filter.
+    rerender(<HeadView data={{ ...data, sentenceBStart: undefined }} filter="ab" />);
+    expect(links()).toHaveLength(25);
+  });
+
   it('shows an error for inconsistent attention', () => {
     render(<HeadView data={{ tokens: ['a', 'b'], attention: [[[[1]]]] }} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Layer 0 head 0 is not 2×2.');

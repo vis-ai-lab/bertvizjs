@@ -3,11 +3,11 @@
  * model_view.js (Jesse Vig, Apache-2.0, https://github.com/jessevig/bertviz).
  */
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { AttentionData } from '../../types';
+import type { AttentionData, AttentionFilter } from '../../types';
 import { HeadDetail } from './HeadDetail';
 import { HeadThumbnail } from './HeadThumbnail';
 import { ModelViewControls } from './ModelViewControls';
-import { getAttentionShape, headColor, isSameHead, range } from '../shared/attention';
+import { getAttentionShape, headColor, isSameHead, range, segmentMask } from '../shared/attention';
 import { moveInGrid, THUMBNAIL_WIDTH, thumbnailHeight } from './modelViewUtils';
 import type { HeadRef, LineLayout, TokenFocus } from './types';
 
@@ -24,6 +24,8 @@ export interface ModelViewProps {
   onClearSelection?: () => void;
   /** Called when the pointer or keyboard focus enters (`HeadRef`) or leaves (`null`) a head. */
   onHoverHead?: (head: HeadRef | null) => void;
+  /** Sentence-pair filter (BertViz's "Attention" menu); ignored for a single sentence. */
+  filter?: AttentionFilter;
 }
 
 const DEFAULT_THRESHOLD = 0.02;
@@ -34,8 +36,10 @@ export function ModelView({
   onSelectHead,
   onClearSelection,
   onHoverHead,
+  filter = 'all',
 }: ModelViewProps) {
-  const { tokens, attention } = data;
+  const { tokens, attention, sentenceBStart } = data;
+  const mask = useMemo(() => segmentMask(filter, sentenceBStart), [filter, sentenceBStart]);
   const shape = useMemo(() => getAttentionShape(attention, tokens.length), [attention, tokens]);
 
   const [ownSelection, setOwnSelection] = useState<HeadRef | null>(null);
@@ -252,6 +256,7 @@ export function ModelView({
                           color={headColor(h)}
                           threshold={threshold}
                           focus={tokenFocus}
+                          mask={mask}
                           selected={isSameHead(selected, { layer: l, head: h })}
                           tabbable={isSameHead(tabbableCell, { layer: l, head: h })}
                           onSelect={handleSelect}
@@ -281,6 +286,8 @@ export function ModelView({
               color={headColor(selected.head)}
               threshold={threshold}
               focus={tokenFocus}
+              mask={mask}
+              sentenceBStart={sentenceBStart}
               onFocusToken={setHoveredToken}
               onClose={clearSelection}
             />

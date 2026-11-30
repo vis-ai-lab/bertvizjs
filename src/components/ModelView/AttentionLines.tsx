@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react';
 import type { AttentionMatrix } from '../../types';
+import type { SegmentMask } from '../shared/attention';
 import { buildLinePaths } from './modelViewUtils';
 import type { LineLayout, TokenFocus } from './types';
 
@@ -9,6 +10,7 @@ interface AttentionLinesProps {
   color: string;
   threshold: number;
   focus: TokenFocus | null;
+  mask: SegmentMask | null;
   strokeWidth: number;
 }
 
@@ -22,11 +24,12 @@ export const AttentionLines = memo(function AttentionLines({
   color,
   threshold,
   focus,
+  mask,
   strokeWidth,
 }: AttentionLinesProps) {
   const paths = useMemo(
-    () => buildLinePaths(matrix, layout, { threshold, focus }),
-    [matrix, layout, threshold, focus],
+    () => buildLinePaths(matrix, layout, { threshold, focus, mask }),
+    [matrix, layout, threshold, focus, mask],
   );
 
   return (

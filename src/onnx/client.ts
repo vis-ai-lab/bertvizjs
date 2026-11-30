@@ -34,8 +34,9 @@ export class InferenceClient {
     return msg.info;
   }
 
-  async run(text: string): Promise<ModelOutput> {
-    const msg = await this.send({ type: 'run', text });
+  /** Runs `text`, or the sentence pair `text` + `textB`. */
+  async run(text: string, textB?: string): Promise<ModelOutput> {
+    const msg = await this.send({ type: 'run', text, ...(textB && { textB }) });
     if (msg.type !== 'result') throw new Error(`Unexpected worker response: ${msg.type}`);
     return msg.output;
   }

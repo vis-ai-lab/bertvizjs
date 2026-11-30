@@ -8,6 +8,8 @@ const gate = vi.hoisted(() => ({
   /** Ids of sessions whose `release()` was called; sessions are numbered by creation. */
   released: [] as number[],
   created: 0,
+  /** Inputs fed to the last `session.run`. */
+  feeds: {} as Record<string, number[]>,
 }));
 
 vi.mock('./source', () => ({
@@ -21,7 +23,17 @@ vi.mock('./source', () => ({
 
 vi.mock('./tokenizer', () => ({
   loadTokenizer: async () => ({}),
-  encode: () => ({ ids: [1, 2], tokens: ['a', 'b'], attentionMask: [1, 1] }),
+  // A pair encodes as [CLS] a [SEP] b [SEP], with segment id 1 for sentence B.
+  encode: (_tokenizer: unknown, _text: string, textB?: string) =>
+    textB
+      ? {
+          ids: [101, 1, 102, 2, 102],
+          tokens: ['[CLS]', 'a', '[SEP]', 'b', '[SEP]'],
+          attentionMask: [1, 1, 1, 1, 1],
+          tokenTypeIds: [0, 0, 0, 1, 1],
+          sentenceBStart: 3,
+        }
+      : { ids: [1, 2], tokens: ['a', 'b'], attentionMask: [1, 1], tokenTypeIds: [0, 0] },
 }));
 
 vi.mock('./session', () => ({
@@ -34,9 +46,10 @@ vi.mock('./session', () => ({
     async release(this: { id: number }) {
       gate.released.push(this.id);
     },
-    inputNames: ['input_ids', 'attention_mask'],
+    inputNames: ['input_ids', 'attention_mask', 'token_type_ids'],
     outputNames: ['attentions'],
-    run: async () => {
+    run: async (feeds: Record<string, number[]>) => {
+      gate.feeds = feeds;
       if (gate.armed) {
         gate.armed = false;
         await new Promise<void>((resolve) => {
@@ -108,5 +121,22 @@ describe('inference worker', () => {
     send({ type: 'load', requestId: 2, modelId: 'distilbert-base-uncased' });
     await vi.waitFor(() => expect(replyTo(2)?.type).toBe('loaded'));
     expect(gate.released).toEqual([1]);
+  });
+
+  it('runs a sentence pair with the tokenizer’s segment ids and marks where B starts', async () => {
+    send({ type: 'load', requestId: 1, modelId: 'bert-base-uncased' });
+    await vi.waitFor(() => expect(replyTo(1)?.type).toBe('loaded'));
+
+    send({ type: 'run', requestId: 2, text: 'a', textB: 'b' });
+    await vi.waitFor(() => expect(replyTo(2)?.type).toBe('result'));
+    expect(gate.feeds.token_type_ids).toEqual([0, 0, 0, 1, 1]);
+    const reply = replyTo(2);
+    expect(reply?.type === 'result' && reply.output.attention.sentenceBStart).toBe(3);
+
+    send({ type: 'run', requestId: 3, text: 'a' });
+    await vi.waitFor(() => expect(replyTo(3)?.type).toBe('result'));
+    expect(gate.feeds.token_type_ids).toEqual([0, 0]);
+    const single = replyTo(3);
+    expect(single?.type === 'result' && 'sentenceBStart' in single.output.attention).toBe(false);
   });
 });

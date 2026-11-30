@@ -19,7 +19,7 @@ export function thumbnailHeight(tokenCount: number): number {
 export function buildLinePaths(
   matrix: AttentionMatrix,
   { width, height, inset }: LineLayout,
-  { threshold, focus }: LinePathOptions,
+  { threshold, focus, mask }: LinePathOptions,
 ): AttentionPath[] {
   const n = matrix.length;
   const buckets = new Map<number, string[]>();
@@ -30,6 +30,7 @@ export function buildLinePaths(
     if (focus?.side === 'query' && focus.index !== q) return;
     row.forEach((weight, k) => {
       if (focus?.side === 'key' && focus.index !== k) return;
+      if (mask && !mask.allows(q, k)) return;
       if (weight < threshold || weight <= 0) return;
       const level = Math.max(1, Math.round(Math.min(weight, 1) * OPACITY_LEVELS));
       const segment = `M${x1} ${tokenY(q, n, height).toFixed(2)}L${x2} ${tokenY(k, n, height).toFixed(2)}`;

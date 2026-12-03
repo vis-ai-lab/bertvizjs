@@ -5,7 +5,14 @@
  */
 import { useMemo, useState } from 'react';
 import type { AttentionData, AttentionFilter, HeadRef, TokenFocus } from '../../types';
-import { clampHead, getAttentionShape, headColor, range, segmentMask } from '../shared/attention';
+import {
+  clampHead,
+  getAttentionShape,
+  headColor,
+  isSameHead,
+  range,
+  segmentMask,
+} from '../shared/attention';
 import { HeadSelector } from '../shared/HeadSelector';
 import { useSyncedHead } from '../shared/useSyncedHead';
 import { AttentionGraph } from './AttentionGraph';
@@ -47,6 +54,15 @@ export function HeadView({
   // Heads overlaid with the primary head. It only applies while that primary head is
   // still the selected one, so a head picked in another view shows on its own.
   const [overlay, setOverlay] = useState<HeadOverlay | null>(null);
+  // A `selectedHead` from another view (any change we didn't send ourselves via
+  // `onSelectHead`) clears the overlay, so an old one can't come back or follow a
+  // layer change. Our own picks come back as `selectedHead` too and keep it.
+  const [sentHead, setSentHead] = useState<HeadRef | null>(null);
+  const [seenHead, setSeenHead] = useState(selectedHead);
+  if (selectedHead !== seenHead) {
+    setSeenHead(selectedHead);
+    if (selectedHead && !isSameHead(selectedHead, sentHead)) setOverlay(null);
+  }
   const [hoveredToken, setHoveredToken] = useState<TokenFocus | null>(null);
   const [pinnedToken, setPinnedToken] = useState<TokenFocus | null>(null);
   // Head and endpoints only: the weight is re-read from the data, so live updates never go stale.
@@ -92,6 +108,7 @@ export function HeadView({
 
   const select = (next: HeadRef) => {
     setOwnHead(next);
+    setSentHead(next);
     setHoveredLink(null);
     onSelectHead?.(next.layer, next.head);
   };

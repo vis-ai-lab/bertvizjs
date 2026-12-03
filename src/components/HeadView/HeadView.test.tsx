@@ -1,7 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import type { AttentionData } from '../../types';
+import type { AttentionData, HeadRef } from '../../types';
 import { headColor } from '../shared/attention';
 import { HeadView } from './HeadView';
 
@@ -98,6 +99,55 @@ describe('HeadView', () => {
     expect(first).toHaveTextContent('H0 [CLS] → [CLS]: 0.700');
     await user.hover(first);
     expect(readout()).toHaveTextContent('“[CLS]” → “[CLS]”: H0 0.700 · H5 0.100');
+  });
+
+  it('clears the overlay on selections from other views, but not on its own picks', async () => {
+    const user = userEvent.setup();
+    const data = makeData();
+    /** Like App: the selected head is shared, and Head View's picks are echoed back. */
+    function Parent() {
+      const [selected, setSelected] = useState<HeadRef>({ layer: 0, head: 0 });
+      const external = (layer: number, head: number) => (
+        <button type="button" onClick={() => setSelected({ layer, head })}>
+          {`external L${layer}H${head}`}
+        </button>
+      );
+      return (
+        <>
+          {external(3, 5)}
+          {external(0, 7)}
+          {external(0, 5)}
+          <HeadView
+            data={data}
+            selectedHead={selected}
+            onSelectHead={(layer, head) => setSelected({ layer, head })}
+          />
+        </>
+      );
+    }
+    render(<Parent />);
+    const heading = () => screen.getByRole('heading', { level: 3 });
+
+    // Local toggle survives the parent echoing it back.
+    await user.click(screen.getByRole('button', { name: 'Head 5' }));
+    expect(heading()).toHaveTextContent('Layer 0 · Heads 0, 5');
+
+    // Another view picks the same head number in another layer: no overlay carried over.
+    await user.click(screen.getByRole('button', { name: 'external L3H5' }));
+    expect(heading()).toHaveTextContent('Layer 3 · Head 5');
+
+    // An old overlay doesn't come back when its primary head is picked again.
+    await user.click(screen.getByRole('button', { name: 'Head 2' }));
+    expect(heading()).toHaveTextContent('Layer 3 · Heads 2, 5');
+    await user.click(screen.getByRole('button', { name: 'external L0H7' }));
+    expect(heading()).toHaveTextContent('Layer 0 · Head 7');
+    await user.click(screen.getByRole('button', { name: 'external L0H5' }));
+    expect(heading()).toHaveTextContent('Layer 0 · Head 5');
+
+    // Changing layer here keeps the overlay (BertViz keeps head visibility per layer switch).
+    await user.click(screen.getByRole('button', { name: 'Head 9' }));
+    await user.selectOptions(screen.getByLabelText('Layer'), '4');
+    expect(heading()).toHaveTextContent('Layer 4 · Heads 5, 9');
   });
 
   it('shows just the new head when another view selects one', async () => {

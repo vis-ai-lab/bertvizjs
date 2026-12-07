@@ -1,18 +1,21 @@
 import { useMemo } from 'react';
-import type { TokenFocus } from '../../types';
+import type { HeadRef, TokenFocus } from '../../types';
 import { strokeWidthFor, tokenY, withAlpha, type SegmentMask } from '../shared/attention';
 import { formatWeight, getLinks, linksFor, weightToward } from './headViewUtils';
-import type { AttentionLink, HeadAttentionInput, TokenSide } from './types';
+import type { HeadLink, OverlayHead, TokenInput, TokenSide } from './types';
 
-interface AttentionGraphProps extends HeadAttentionInput {
-  color: string;
+interface AttentionGraphProps extends TokenInput {
+  /** Layer and primary head, for labels. */
+  selection: HeadRef;
+  /** Heads to overlay, each drawn in its own colour. */
+  heads: readonly OverlayHead[];
   /** Hovered or pinned token whose lines are the only ones shown. */
   focus: TokenFocus | null;
   pinned: TokenFocus | null;
-  hoveredLink: AttentionLink | null;
+  hoveredLink: HeadLink | null;
   onHoverToken: (token: TokenFocus | null) => void;
   onTogglePin: (token: TokenFocus) => void;
-  onHoverLink: (link: AttentionLink | null) => void;
+  onHoverLink: (link: HeadLink | null) => void;
   /** Sentence-pair filter: hides other lines and dims tokens outside its segments. */
   mask: SegmentMask | null;
   /** Draws a divider above the first sentence-B token. */
@@ -23,19 +26,21 @@ const ROW_HEIGHT = 24;
 const LINE_WIDTH = 220;
 const TOKEN_WIDTH = 120;
 const INSET = 6;
+/** Neutral tint for token weights when several heads overlap. */
+const OVERLAY_TINT = '#64748b';
 
-const sameLink = (a: AttentionLink | null, b: AttentionLink) =>
-  a !== null && a.query === b.query && a.key === b.key;
+const sameLink = (a: HeadLink | null, b: HeadLink) =>
+  a !== null && a.head === b.head && a.query === b.query && a.key === b.key;
 
 /**
  * Query tokens (left) joined to key tokens (right) by lines whose width and
- * opacity are the attention weight. Hovering a token keeps only its lines.
+ * opacity are the attention weight, one colour per head. Hovering a token keeps
+ * only its lines.
  */
 export function AttentionGraph({
   selection,
   tokens,
-  weights,
-  color,
+  heads,
   focus,
   pinned,
   hoveredLink,
@@ -47,11 +52,18 @@ export function AttentionGraph({
 }: AttentionGraphProps) {
   const n = tokens.length;
   const height = n * ROW_HEIGHT;
-  const allLinks = useMemo(() => getLinks(weights), [weights]);
+  const multi = heads.length > 1;
+  const single = heads.length === 1 ? heads[0] : undefined;
+
+  const allLinks = useMemo(
+    () => heads.flatMap(({ head, weights }) => getLinks(weights).map((l) => ({ ...l, head }))),
+    [heads],
+  );
   const links = useMemo(
     () => linksFor(allLinks, focus).filter((l) => !mask || mask.allows(l.query, l.key)),
     [allLinks, focus, mask],
   );
+  const colorOf = useMemo(() => new Map(heads.map((h) => [h.head, h.color])), [heads]);
   const x1 = INSET;
   const x2 = LINE_WIDTH - INSET;
 
@@ -64,7 +76,13 @@ export function AttentionGraph({
       {tokens.map((token, i) => {
         const active = focus?.side === side && focus.index === i;
         const isPinned = pinned?.side === side && pinned.index === i;
-        const weight = weightToward(weights, focus, side, i);
+        // One head: its weight and colour. Several: the strongest weight, in a neutral tint
+        // (the readout lists each head's weight).
+        const weights = heads
+          .map((h) => weightToward(h.weights, focus, side, i))
+          .filter((w): w is number => w !== undefined);
+        const weight = weights.length > 0 ? Math.max(...weights) : undefined;
+        const tint = single?.color ?? OVERLAY_TINT;
         const dimmed = mask && !(side === 'query' ? mask.source(i) : mask.target(i));
         const linked =
           (hoveredLink?.query === i && side === 'query') ||
@@ -94,11 +112,11 @@ export function AttentionGraph({
               style={
                 weight === undefined || active || linked
                   ? undefined
-                  : { backgroundColor: withAlpha(color, Math.min(weight, 1) * 0.6) }
+                  : { backgroundColor: withAlpha(tint, Math.min(weight, 1) * 0.6) }
               }
             >
               <span className="truncate">{token}</span>
-              {weight !== undefined && (
+              {weight !== undefined && !multi && (
                 <span className="shrink-0 text-[10px] text-slate-600 tabular-nums">
                   {formatWeight(weight)}
                 </span>
@@ -110,6 +128,7 @@ export function AttentionGraph({
     </ul>
   );
 
+  const headList = heads.map((h) => h.head).join(', ');
   return (
     // Scroll outside, centre inside: auto margins drop to 0 when the graph is wider
     // than the screen, so the query-token column stays reachable.
@@ -120,17 +139,22 @@ export function AttentionGraph({
           width={LINE_WIDTH}
           height={height}
           role="img"
-          aria-label={`Attention lines for layer ${selection.layer} head ${selection.head}`}
+          aria-label={
+            multi
+              ? `Attention lines for layer ${selection.layer} heads ${headList}`
+              : `Attention lines for layer ${selection.layer} head ${selection.head}`
+          }
           className="shrink-0"
           onMouseLeave={() => onHoverLink(null)}
         >
-          <g stroke={color} strokeLinecap="round">
+          <g strokeLinecap="round">
             {links.map((link) => {
               const y1 = tokenY(link.query, n, height);
               const y2 = tokenY(link.key, n, height);
               const hovered = sameLink(hoveredLink, link);
+              const prefix = multi ? `H${link.head} ` : '';
               return (
-                <g key={`${link.query}-${link.key}`}>
+                <g key={`${link.head}-${link.query}-${link.key}`} stroke={colorOf.get(link.head)}>
                   <line
                     x1={x1}
                     y1={y1}
@@ -143,6 +167,7 @@ export function AttentionGraph({
                   {/* Wider invisible stroke so thin lines are easy to hover. */}
                   <line
                     data-testid="attention-link"
+                    data-head={link.head}
                     x1={x1}
                     y1={y1}
                     x2={x2}
@@ -152,7 +177,7 @@ export function AttentionGraph({
                     onMouseEnter={() => onHoverLink(link)}
                   >
                     <title>
-                      {`${tokens[link.query]} → ${tokens[link.key]}: ${formatWeight(link.weight)}`}
+                      {`${prefix}${tokens[link.query]} → ${tokens[link.key]}: ${formatWeight(link.weight)}`}
                     </title>
                   </line>
                 </g>
@@ -164,7 +189,7 @@ export function AttentionGraph({
               cx={focus.side === 'query' ? x1 : x2}
               cy={tokenY(focus.index, n, height)}
               r={4}
-              fill={color}
+              fill={single?.color ?? '#1e293b'}
             />
           )}
         </svg>

@@ -1,7 +1,9 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import type { AttentionData } from '../../types';
+import type { AttentionData, HeadRef } from '../../types';
+import { headColor } from '../shared/attention';
 import { HeadView } from './HeadView';
 
 const tokens = ['[CLS]', 'the', 'cat', '[SEP]'];
@@ -37,17 +39,127 @@ describe('HeadView', () => {
     expect(links()).toHaveLength(16);
   });
 
-  it('switches layer and head and reports the selection', async () => {
+  it('switches layer, overlays clicked heads and reports the newest one', async () => {
     const user = userEvent.setup();
     const onSelectHead = vi.fn();
     render(<HeadView data={makeData()} onSelectHead={onSelectHead} />);
 
     await user.selectOptions(screen.getByLabelText('Layer'), '11');
     expect(onSelectHead).toHaveBeenLastCalledWith(11, 0);
+    // Click adds a head to the overlay (BertViz) and makes it the head other views follow.
     await user.click(screen.getByRole('button', { name: 'Head 5' }));
     expect(onSelectHead).toHaveBeenLastCalledWith(11, 5);
-    expect(screen.getByRole('heading', { name: 'Layer 11 · Head 5' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Layer 11 · Heads 0, 5' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Head 0' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Head 5' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Double-click shows only that head.
+    await user.dblClick(screen.getByRole('button', { name: 'Head 5' }));
+    expect(screen.getByRole('heading', { name: 'Layer 11 · Head 5' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Head 0' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('overlays several heads, each in its own colour', async () => {
+    const user = userEvent.setup();
+    render(<HeadView data={makeData()} />);
+    const linksOf = (h: number) => links().filter((l) => l.getAttribute('data-head') === String(h));
+
+    await user.click(screen.getByRole('button', { name: 'Head 5' }));
+    expect(links()).toHaveLength(32); // 2 heads × 4 × 4 tokens
+    expect(linksOf(0)).toHaveLength(16);
+    expect(linksOf(5)).toHaveLength(16);
+    expect(linksOf(5)[0]?.parentElement).toHaveAttribute('stroke', headColor(5));
+    expect(linksOf(0)[0]?.parentElement).toHaveAttribute('stroke', headColor(0));
+    expect(
+      screen.getByRole('img', { name: 'Attention lines for layer 0 heads 0, 5' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    expect(links()).toHaveLength(12 * 16);
+    await user.click(screen.getByRole('button', { name: 'Only H5' }));
+    expect(screen.getByRole('heading', { name: 'Layer 0 · Head 5' })).toBeInTheDocument();
+    // The last visible head can't be toggled off.
+    await user.click(screen.getByRole('button', { name: 'Head 5' }));
+    expect(screen.getByRole('button', { name: 'Head 5' })).toHaveAttribute('aria-pressed', 'true');
+    expect(links()).toHaveLength(16);
+  });
+
+  it('lists weights per head when several heads are shown', async () => {
+    const user = userEvent.setup();
+    render(<HeadView data={makeData()} />);
+    await user.click(screen.getByRole('button', { name: 'Head 5' }));
+
+    // Layer 0: head 0 puts 0.7 on key q, head 5 on key (q + 5) % 4.
+    await user.hover(queryToken('the'));
+    expect(readout()).toHaveTextContent('“the” attends most to: H0 “the” 0.700 · H5 “cat” 0.700');
+    await user.unhover(queryToken('the'));
+
+    const first = links().find((l) => l.getAttribute('data-head') === '0');
+    if (!first) throw new Error('no head-0 link');
+    expect(first).toHaveTextContent('H0 [CLS] → [CLS]: 0.700');
+    await user.hover(first);
+    expect(readout()).toHaveTextContent('“[CLS]” → “[CLS]”: H0 0.700 · H5 0.100');
+  });
+
+  it('clears the overlay on selections from other views, but not on its own picks', async () => {
+    const user = userEvent.setup();
+    const data = makeData();
+    /** Like App: the selected head is shared, and Head View's picks are echoed back. */
+    function Parent() {
+      const [selected, setSelected] = useState<HeadRef>({ layer: 0, head: 0 });
+      const external = (layer: number, head: number) => (
+        <button type="button" onClick={() => setSelected({ layer, head })}>
+          {`external L${layer}H${head}`}
+        </button>
+      );
+      return (
+        <>
+          {external(3, 5)}
+          {external(0, 7)}
+          {external(0, 5)}
+          <HeadView
+            data={data}
+            selectedHead={selected}
+            onSelectHead={(layer, head) => setSelected({ layer, head })}
+          />
+        </>
+      );
+    }
+    render(<Parent />);
+    const heading = () => screen.getByRole('heading', { level: 3 });
+
+    // Local toggle survives the parent echoing it back.
+    await user.click(screen.getByRole('button', { name: 'Head 5' }));
+    expect(heading()).toHaveTextContent('Layer 0 · Heads 0, 5');
+
+    // Another view picks the same head number in another layer: no overlay carried over.
+    await user.click(screen.getByRole('button', { name: 'external L3H5' }));
+    expect(heading()).toHaveTextContent('Layer 3 · Head 5');
+
+    // An old overlay doesn't come back when its primary head is picked again.
+    await user.click(screen.getByRole('button', { name: 'Head 2' }));
+    expect(heading()).toHaveTextContent('Layer 3 · Heads 2, 5');
+    await user.click(screen.getByRole('button', { name: 'external L0H7' }));
+    expect(heading()).toHaveTextContent('Layer 0 · Head 7');
+    await user.click(screen.getByRole('button', { name: 'external L0H5' }));
+    expect(heading()).toHaveTextContent('Layer 0 · Head 5');
+
+    // Changing layer here keeps the overlay (BertViz keeps head visibility per layer switch).
+    await user.click(screen.getByRole('button', { name: 'Head 9' }));
+    await user.selectOptions(screen.getByLabelText('Layer'), '4');
+    expect(heading()).toHaveTextContent('Layer 4 · Heads 5, 9');
+  });
+
+  it('shows just the new head when another view selects one', async () => {
+    const user = userEvent.setup();
+    const data = makeData();
+    const { rerender } = render(<HeadView data={data} selectedHead={{ layer: 0, head: 0 }} />);
+    await user.click(screen.getByRole('button', { name: 'Head 5' }));
+    rerender(<HeadView data={data} selectedHead={{ layer: 0, head: 5 }} />); // parent follows
+    expect(screen.getByRole('heading', { name: 'Layer 0 · Heads 0, 5' })).toBeInTheDocument();
+
+    rerender(<HeadView data={data} selectedHead={{ layer: 2, head: 7 }} />); // e.g. Model View
+    expect(screen.getByRole('heading', { name: 'Layer 2 · Head 7' })).toBeInTheDocument();
   });
 
   it('follows a synced selection and keeps it after the parent clears it', () => {

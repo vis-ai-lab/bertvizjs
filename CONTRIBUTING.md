@@ -6,7 +6,7 @@
 src/
   components/        React UI (layout/, prompt input, tabs, runtime status)
     ModelView/       Model View: layers × heads grid, filters, head detail, selection callbacks
-    HeadView/        Head View: one head's query → key lines, token hover, weight readout
+    HeadView/        Head View: query → key lines, several heads overlaid in their own colours
     NeuronView/      Neuron View: q / k / q × k neuron strips, q · k, softmax for one head
     shared/          Shared by the views: head colours, shape checks, layer/head selector,
                      useSyncedHead (follows the app-wide selected head)

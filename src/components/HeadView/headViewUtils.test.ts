@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { getLinks, linksFor, strongestLinks, weightToward } from './headViewUtils';
+import {
+  getLinks,
+  linksFor,
+  strongestLinks,
+  toggleOverlayHead,
+  weightToward,
+} from './headViewUtils';
 
 const weights = [
   [0.7, 0.3, 0],
@@ -47,5 +53,26 @@ describe('strongestLinks', () => {
       { query: 1, key: 1, weight: 0.5 },
       { query: 1, key: 2, weight: 0.3 },
     ]);
+  });
+});
+
+describe('toggleOverlayHead', () => {
+  const one = { primary: 3, heads: [3] };
+
+  it('adds a head and makes it the primary head', () => {
+    expect(toggleOverlayHead(one, 7)).toEqual({ primary: 7, heads: [3, 7] });
+    expect(toggleOverlayHead({ primary: 7, heads: [3, 7] }, 1)).toEqual({
+      primary: 1,
+      heads: [1, 3, 7],
+    });
+  });
+
+  it('removes a head, keeping at least one and handing over the primary role', () => {
+    expect(toggleOverlayHead({ primary: 7, heads: [3, 7] }, 3)).toEqual({ primary: 7, heads: [7] });
+    expect(toggleOverlayHead({ primary: 7, heads: [3, 7, 9] }, 7)).toEqual({
+      primary: 3,
+      heads: [3, 9],
+    });
+    expect(toggleOverlayHead(one, 3)).toBe(one);
   });
 });

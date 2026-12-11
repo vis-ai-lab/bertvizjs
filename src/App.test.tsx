@@ -29,9 +29,12 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: 'Layer 0 · Head 0' })).toBeInTheDocument();
 
     // No local export in tests, so BERT resolves to its onnxUrl (nothing downloads before Visualize).
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Found ONNX model at https://huggingface.co/elyyyyysa/bertvizjs-bert-base-uncased/resolve/main/model.onnx',
-    );
+    // Wait for the text itself: the status box exists from the start, saying "Looking for…".
+    expect(
+      await screen.findByText(
+        /Found ONNX model at https:\/\/huggingface\.co\/elyyyyysa\/bertvizjs-bert-base-uncased\/resolve\/main\/model\.onnx/,
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Visualize' })).toBeEnabled();
   });
 
@@ -103,8 +106,13 @@ describe('App', () => {
       screen.getByText('30 bases → 25 overlapping 6-mers + [CLS]/[SEP] = 27 tokens'),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText(/Sentence B/)).not.toBeInTheDocument();
-    // No DNABERT export in tests: explain how to make one instead of showing English sample data.
-    expect(await screen.findByRole('status')).toHaveTextContent('No DNABERT export found');
+    // No local export in tests: DNABERT resolves to its Hugging Face Hub repo. Nothing runs before
+    // Visualize, so no English sample data is shown in DNA mode.
+    expect(
+      await screen.findByText(
+        /Found ONNX model at https:\/\/huggingface\.co\/elyyyyysa\/bertvizjs-dnabert-6\/resolve\/main\/model\.onnx/,
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText('Run a prompt to see attention.')).toBeInTheDocument();
 
     // Invalid DNA is explained before running.

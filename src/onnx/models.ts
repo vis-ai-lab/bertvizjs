@@ -11,7 +11,10 @@ export const MODELS: ModelConfig[] = [
     architecture: 'encoder',
     domain: 'text',
     tokenizerRepo: 'google-bert/bert-base-uncased',
-    onnxUrl: null,
+    // fp32 export from scripts/export_onnx.py, hosted on the Hugging Face Hub so the
+    // deployed site can load it (GitHub Pages caps files at 100 MB). A local export in
+    // public/models/ still takes precedence during development.
+    onnxUrl: 'https://huggingface.co/elyyyyysa/bertvizjs-bert-base-uncased/resolve/main/model.onnx',
   },
   {
     id: 'distilbert-base-uncased',

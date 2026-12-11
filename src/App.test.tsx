@@ -18,13 +18,25 @@ describe('App', () => {
     ]);
   });
 
-  it('shows sample data while no ONNX model is configured', () => {
+  it('shows sample data until a model runs, and finds BERT on the Hugging Face Hub', async () => {
     render(<App />);
 
     expect(screen.getByRole('status')).toHaveTextContent(/synthetic sample data/);
     // Head View is the front page.
     expect(screen.getByRole('tabpanel')).toHaveAccessibleName('Head View');
     expect(screen.getByRole('heading', { name: 'Layer 0 · Head 0' })).toBeInTheDocument();
+    // No local export in tests, so BERT resolves to its onnxUrl (nothing downloads before Visualize).
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Found ONNX model at https://huggingface.co/elyyyyysa/bertvizjs-bert-base-uncased/resolve/main/model.onnx',
+    );
+  });
+
+  it('shows sample data for a model with no export or onnxUrl', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.selectOptions(screen.getByLabelText('Model'), 'distilbert-base-uncased');
+    expect(await screen.findByText(/synthetic sample data/)).toBeInTheDocument();
   });
 
   it('reports a local ONNX export when one is served', async () => {

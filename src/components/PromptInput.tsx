@@ -15,6 +15,8 @@ interface PromptInputProps {
   onChangeB?: (value: string) => void;
   onSubmit: () => void;
   busy?: boolean;
+  /** Button text while `busy`, e.g. "Finding model…" or "Running…". */
+  busyLabel?: string;
 }
 
 export function PromptInput({
@@ -28,6 +30,7 @@ export function PromptInput({
   onChangeB,
   onSubmit,
   busy = false,
+  busyLabel = 'Running…',
 }: PromptInputProps) {
   const id = useId();
   const idB = useId();
@@ -57,7 +60,7 @@ export function PromptInput({
           disabled={busy || !value.trim()}
           className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy ? 'Running…' : 'Visualize'}
+          {busy ? busyLabel : 'Visualize'}
         </button>
       </div>
       {hint && <p className="text-xs text-slate-500">{hint}</p>}

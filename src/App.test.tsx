@@ -18,17 +18,21 @@ describe('App', () => {
     ]);
   });
 
-  it('shows sample data until a model runs, and finds BERT on the Hugging Face Hub', async () => {
+  it('keeps Visualize disabled until it has found the model, then finds BERT on the Hub', async () => {
     render(<App />);
 
-    expect(screen.getByRole('status')).toHaveTextContent(/synthetic sample data/);
+    // Sample views right away, but no Visualize yet: a click now would only show sample data.
+    expect(screen.getByRole('status')).toHaveTextContent('Looking for BERT base (uncased)…');
+    expect(screen.getByRole('button', { name: 'Finding model…' })).toBeDisabled();
     // Head View is the front page.
     expect(screen.getByRole('tabpanel')).toHaveAccessibleName('Head View');
     expect(screen.getByRole('heading', { name: 'Layer 0 · Head 0' })).toBeInTheDocument();
+
     // No local export in tests, so BERT resolves to its onnxUrl (nothing downloads before Visualize).
     expect(await screen.findByRole('status')).toHaveTextContent(
       'Found ONNX model at https://huggingface.co/elyyyyysa/bertvizjs-bert-base-uncased/resolve/main/model.onnx',
     );
+    expect(screen.getByRole('button', { name: 'Visualize' })).toBeEnabled();
   });
 
   it('shows sample data for a model with no export or onnxUrl', async () => {

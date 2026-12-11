@@ -77,7 +77,13 @@ export default function App() {
   const pairText = domain === 'text' ? promptB : '';
   const [view, setView] = useState<VisualizationView>(VIEW_TABS[0]?.id ?? 'head');
   const [output, setOutput] = useState<ModelOutput | null>(sampleOutput);
-  const [status, setStatus] = useState<RuntimeStatus>({ kind: 'demo', message: DEMO_MESSAGE });
+  const [status, setStatus] = useState<RuntimeStatus>({
+    kind: 'loading',
+    message: `Looking for ${getModelConfig(DEFAULT_MODEL_ID).label}…`,
+  });
+  // Model whose export/onnxUrl lookup has finished. Until it matches `modelId`, Visualize is
+  // disabled: a click would otherwise show sample data before the real model is found.
+  const [lookedUpFor, setLookedUpFor] = useState<string | null>(null);
   const [source, setSource] = useState<ModelSource | null>(null);
   const [loadInfo, setLoadInfo] = useState<ModelLoadInfo | null>(null);
   const [loadedModelId, setLoadedModelId] = useState<string | null>(null);
@@ -128,6 +134,7 @@ export default function App() {
     void resolveModelSource(config).then((found) => {
       if (cancelled) return;
       setSource(found);
+      setLookedUpFor(config.id);
       setStatus(
         found
           ? { kind: 'idle', message: `Found ONNX model at ${found.description}. Press Visualize.` }
@@ -236,6 +243,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [prompt, pairText, source, loadedModelId, modelId, handleRun]);
 
+  const lookingUp = lookedUpFor !== modelId;
   // The filter only applies to sentence pairs; a single sentence always shows all attention.
   const isPair = output?.attention.sentenceBStart !== undefined;
   const activeFilter: AttentionFilter = isPair ? filter : 'all';
@@ -265,7 +273,8 @@ export default function App() {
               valueB={promptB}
               onChangeB={domain === 'text' ? setPromptB : undefined}
               onSubmit={() => void handleRun(inputKey(prompt, pairText))}
-              busy={status.kind === 'loading'}
+              busy={lookingUp || status.kind === 'loading'}
+              busyLabel={lookingUp ? 'Finding model…' : 'Running…'}
             />
             <RuntimeOutputPanel
               status={status}

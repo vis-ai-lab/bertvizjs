@@ -39,8 +39,10 @@ export const MODELS: ModelConfig[] = [
     architecture: 'encoder',
     domain: 'dna',
     kmer: 6,
-    tokenizerRepo: 'zhihan1996/DNA_bert_6',
-    onnxUrl: null,
+    // fp32 export (scripts/export_onnx.py --kmer 6 --with-qk) of zhihan1996/DNA_bert_6
+    // (Apache-2.0), with tokenizer.json, which the original repo doesn't have.
+    tokenizerRepo: 'elyyyyysa/bertvizjs-dnabert-6',
+    onnxUrl: 'https://huggingface.co/elyyyyysa/bertvizjs-dnabert-6/resolve/main/model.onnx',
   },
 ];
 

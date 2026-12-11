@@ -68,9 +68,10 @@ Pushes to `main` build and deploy to GitHub Pages via `.github/workflows/deploy.
 setup: **Settings → Pages → Source: GitHub Actions**.
 
 Model files are git-ignored and too large for Pages (100 MB per file), so the deployed site loads
-BERT from the Hugging Face Hub
-([elyyyyysa/bertvizjs-bert-base-uncased](https://huggingface.co/elyyyyysa/bertvizjs-bert-base-uncased))
-via its `onnxUrl` in `src/onnx/models.ts`. Models without an `onnxUrl` show sample data there.
+them from the Hugging Face Hub via each model's `onnxUrl` in `src/onnx/models.ts`:
+[BERT](https://huggingface.co/elyyyyysa/bertvizjs-bert-base-uncased) and
+[DNABERT-6](https://huggingface.co/elyyyyysa/bertvizjs-dnabert-6) (Apache-2.0, with its tokenizer).
+Models without an `onnxUrl` show sample data there.
 
 ## Acknowledgements
 
